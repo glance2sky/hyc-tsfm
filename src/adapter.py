@@ -21,37 +21,67 @@ from src.hyperbolic import (
     lorentz_inner,
     lorentz_midpoint,
     tangent_to_euclidean,
+    euclidean_to_tangent as e2t,
 )
 from src.graph import DynamicTopKGraph
 
 
 class HyperbolicMessagePassing(nn.Module):
-    """One layer of hyperbolic graph message passing."""
+    """Hyperbolic graph message passing using Lorentz model operations.
+
+    1. Map Euclidean features to the hyperboloid via exp_map
+    2. Compute pairwise hyperbolic distances for message weighting
+    3. Aggregate neighbors using Lorentz midpoint (Frechet mean approximation)
+    4. Map aggregated features back to Euclidean tangent space
+    """
 
     def __init__(self, dim: int):
         super().__init__()
         self.msg_proj = nn.Linear(dim, dim)
         self.agg_proj = nn.Linear(dim * 2, dim)
         self.norm = nn.LayerNorm(dim)
+        self.dim = dim
 
     def forward(
         self, h: torch.Tensor, adj: torch.Tensor, c: torch.Tensor
     ) -> torch.Tensor:
-        """
-        Args:
-            h: Euclidean features (batch, n, dim) - already projected from tangent space
-            adj: Adjacency weights (batch, n, n)
-            c: Curvature scalar
-        """
+        batch, n, d = h.shape
+
+        # Step 1: Map to hyperboloid
+        origin = torch.zeros(batch, n, d + 1, device=h.device, dtype=h.dtype)
+        origin[..., 0] = 1.0 / torch.sqrt(c).squeeze()
+        v = e2t(h, c, origin)
+        h_hyp = exp_map(origin, v, c)
+
+        # Step 2: Compute hyperbolic distance-based attention
+        h_expanded_i = h_hyp.unsqueeze(2).expand(-1, -1, n, -1)
+        h_expanded_j = h_hyp.unsqueeze(1).expand(-1, n, -1, -1)
+        dist = lorentz_distance(h_expanded_i, h_expanded_j, c)
+        dist_weights = F.softmax(-dist.squeeze(-1), dim=-1)
+
+        # Combine graph adjacency with hyperbolic distance attention
+        combined_attn = 0.5 * (adj + dist_weights)
+
+        # Step 3: Aggregate using Lorentz midpoint (weighted average + project)
         msg = self.msg_proj(h)
-        agg = torch.bmm(adj, msg)
-        combined = torch.cat([h, agg], dim=-1)
+        msg_hyp = exp_map(origin, e2t(msg, c, origin), c)
+
+        # combined_attn: (batch, n_i, n_j), msg_hyp: (batch, n_j, d+1)
+        # Aggregate over j for each i: agg_i = sum_j(attn_ij * msg_j)
+        agg_hyp = torch.bmm(combined_attn, msg_hyp)
+        agg_hyp = clamp_lorentz(agg_hyp, c)
+
+        # Step 4: Map back to Euclidean tangent space
+        v_agg = log_map(origin, agg_hyp, c)
+        agg_euc = tangent_to_euclidean(v_agg, c)
+
+        combined = torch.cat([h, agg_euc], dim=-1)
         out = self.agg_proj(combined)
         return self.norm(h + out)
 
 
 class EuclideanMessagePassing(nn.Module):
-    """One layer of Euclidean graph message passing (control)."""
+    """Euclidean graph message passing (control)."""
 
     def __init__(self, dim: int):
         super().__init__()
@@ -74,8 +104,8 @@ class HyCLorentzAdapter(nn.Module):
     1. Project backbone embeddings to adapter dimension
     2. Build dynamic top-k relation graph
     3. Map to Lorentz hyperboloid via exponential map
-    4. Hyperbolic message passing with graph aggregation
-    5. Map back to tangent space -> Euclidean output
+    4. Hyperbolic message passing with Lorentz distance attention
+    5. Map back to Euclidean tangent space
     6. Project back to backbone embedding dimension
     """
 
@@ -113,23 +143,16 @@ class HyCLorentzAdapter(nn.Module):
         self.from_hyperboloid = nn.Linear(adapter_dim, adapter_dim)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Args:
-            x: Backbone embeddings (batch, seq_len, backbone_dim)
-
-        Returns:
-            Adapter output (batch, seq_len, backbone_dim)
-        """
         h = self.input_proj(x)
         adj = self.graph(h)
         c = self.curvature()
 
-        h_hyper = self.to_hyperboloid(h)
+        h = self.to_hyperboloid(h)
         for layer in self.hyperbolic_layers:
-            h_hyper = layer(h_hyper, adj, c)
+            h = layer(h, adj, c)
+        h = self.from_hyperboloid(h)
 
-        h_out = self.from_hyperboloid(h_hyper)
-        residual = self.output_proj(h_out)
+        residual = self.output_proj(h)
         return x + residual
 
     def get_curvature(self) -> float:
@@ -142,8 +165,8 @@ class HyCLorentzAdapter(nn.Module):
 class EuclideanAdapter(nn.Module):
     """Parameter-matched Euclidean Adapter (fairness control).
 
-    Same architecture as HyCLorentzAdapter but replaces hyperbolic operations
-    with standard Euclidean equivalents. Should have the same parameter count.
+    Same architecture structure as HyCLorentzAdapter but replaces hyperbolic
+    operations with standard Euclidean equivalents.
     """
 
     def __init__(
@@ -193,5 +216,4 @@ class EuclideanAdapter(nn.Module):
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
-
 
