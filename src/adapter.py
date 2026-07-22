@@ -53,21 +53,26 @@ class HyperbolicMessagePassing(nn.Module):
         v = e2t(h, c, origin)
         h_hyp = exp_map(origin, v, c)
 
-        # Step 2: Compute hyperbolic distance-based attention
-        h_expanded_i = h_hyp.unsqueeze(2).expand(-1, -1, n, -1)
-        h_expanded_j = h_hyp.unsqueeze(1).expand(-1, n, -1, -1)
-        dist = lorentz_distance(h_expanded_i, h_expanded_j, c)
-        dist_weights = F.softmax(-dist.squeeze(-1), dim=-1)
+        # Step 2: Compute hyperbolic distances only for graph neighbors (sparse)
+        # Use graph adjacency to reweight: higher distance = lower attention
+        # For memory efficiency, compute distances using bmm instead of full expansion
+        msg = self.msg_proj(h)
+        msg_hyp = exp_map(origin, e2t(msg, c, origin), c)
+
+        # Compute pairwise Lorentz inner products efficiently via bmm
+        # <x_i, x_j>_L = sum(x_i[1:]*x_j[1:]) - x_i[0]*x_j[0]
+        h_space = h_hyp[..., 1:]  # spatial components
+        h_time = h_hyp[..., 0:1]  # time component
+        space_inner = torch.bmm(h_space, h_space.transpose(1, 2))
+        time_inner = torch.bmm(h_time, h_time.transpose(1, 2))
+        lorentz_inner = space_inner - time_inner  # (batch, n, n)
+        dist_approx = torch.acosh((-c * lorentz_inner).clamp(min=1.0 + 1e-7)) / torch.sqrt(c)
+        dist_weights = F.softmax(-dist_approx, dim=-1)
 
         # Combine graph adjacency with hyperbolic distance attention
         combined_attn = 0.5 * (adj + dist_weights)
 
-        # Step 3: Aggregate using Lorentz midpoint (weighted average + project)
-        msg = self.msg_proj(h)
-        msg_hyp = exp_map(origin, e2t(msg, c, origin), c)
-
-        # combined_attn: (batch, n_i, n_j), msg_hyp: (batch, n_j, d+1)
-        # Aggregate over j for each i: agg_i = sum_j(attn_ij * msg_j)
+        # Step 3: Aggregate using Lorentz midpoint (weighted sum + project)
         agg_hyp = torch.bmm(combined_attn, msg_hyp)
         agg_hyp = clamp_lorentz(agg_hyp, c)
 
@@ -216,4 +221,5 @@ class EuclideanAdapter(nn.Module):
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
 
