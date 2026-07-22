@@ -3,7 +3,7 @@ dataset: electricity
 split: standard
 horizon: 336
 context_length: 1024
-backbone: chronos-2
+backbone: amazon/chronos-t5-small
 adapter: hyc_lorentz_v1
 graph_builder: dynamic_topk
 curvature_mode: adaptive
@@ -24,3 +24,4 @@ adapter_dim: 128
 top_k: 16
 hyperbolic_layers: 2
 dropout: 0.1
+

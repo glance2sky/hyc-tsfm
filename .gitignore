@@ -18,3 +18,12 @@ references/external-code/*
 # reports/env_report.md
 # reports/geometry_*.md
 # reports/data_request_*.md
+
+# Large data and model files
+data/
+models/
+*.npy
+*.zip
+runs/*/
+results/experiments.jsonl
+results/main_table.md

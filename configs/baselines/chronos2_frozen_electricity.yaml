@@ -3,7 +3,7 @@ dataset: electricity
 split: standard
 horizon: 336
 context_length: 1024
-backbone: chronos-2
+backbone: amazon/chronos-t5-small
 adapter: no_adapter
 graph_builder: none
 curvature_mode: none
@@ -20,3 +20,4 @@ change_target: chronos-2-frozen
 runner: external
 command: "python train.py --config ${CONFIG_PATH}"
 record: true
+
