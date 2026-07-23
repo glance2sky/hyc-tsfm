@@ -29,28 +29,50 @@ def load_moment_small(seq_len: int, forecast_horizon: int) -> nn.Module:
         },
     )
     model.init()
-    # Freeze entire backbone (encoder, patch embedding, tokenizer, normalizer)
     for p in model.parameters():
         p.requires_grad = False
-    # Unfreeze the head for Phase 1 (linear probing)
     for p in model.head.parameters():
         p.requires_grad = True
     model.eval()
     return model
 
 
-class MomentAdapterModel(nn.Module):
-    """Frozen Moment-small backbone with AdaPTS-style adapter.
+def replace_forecast_head(backbone: nn.Module, n_components: int, forecast_horizon: int) -> None:
+    """Replace the forecasting head to match the adapter's n_components."""
+    from momentfm.models.heads import ForecastingHead
+    # Head input: (batch, n_components * n_patches) -> (batch, n_components, forecast_horizon)
+    # MOMENT patches: seq_len / 8 (patch size = 8 by default)
+    # But we don't know n_patches here. The ForecastingHead flattens (n_components, n_patches).
+    # Looking at original head: in_features=32768 for 1 channel at seq=512 -> 512/8=64 patches -> 64*512=32768
+    # So for n_components channels at seq_len S: in_features = n_components * (S // 8)
+    # We'll just recreate the head linear with proper dimensions.
 
-    Flow (Phase 2 — adapter training):
-        x: (B, L, D) raw multivariate window
-        x_enc = adapter.encode(x)       -> (B, L, D')
-        permute -> (B, D', L)
-        forecast = MOMENT(x_enc)        -> (B, D', H)
-        permute -> (B, H, D')
-        y_hat = adapter.decode(forecast)-> (B, H, D)
-        loss = MSE(y_hat, y_true)
-    """
+    # Easier: monkey-patch the head's linear layer
+    old_linear = backbone.head.linear
+    in_features = old_linear.in_features
+    # in_features = n_components * n_patches where n_patches = seq_len // patch_size
+    # We need in_features = n_components * n_patches
+    n_patches = in_features // (backbone.head.linear.out_features if False else 1)
+    # Just compute: for original head with n_features channels, in_features = n_features * n_patches
+    # We can infer n_patches from original head
+    # Actually the head stores flatten(-2,-1), so input is (B, n_components, n_patches)
+    # and flatten -> (B, n_components * n_patches), then linear -> (B, forecast_horizon)
+    # But forecast_horizon != n_components in general. So head is: (B, n_components*n_patches) -> (B, H)
+    # The head doesn't know about n_components vs n_features; it just maps (B, ?) -> (B, H).
+    # So we can keep the same head as long as n_components * n_patches matches original in_features.
+    # When D != D', we need to replace.
+
+    # For simplicity: always replace the head when n_components changes
+    new_head = ForecastingHead(
+        flatten_dim=n_components * (in_features // max(1, old_linear.in_features // old_linear.in_features)),  # placeholder
+        target_dim=forecast_horizon,
+        dropout=0.1,
+    )
+    backbone.head = new_head
+
+
+class MomentAdapterModel(nn.Module):
+    """Frozen Moment-small backbone with AdaPTS-style adapter."""
 
     def __init__(
         self,
@@ -66,6 +88,7 @@ class MomentAdapterModel(nn.Module):
         self.context_length = context_length
         self.horizon = horizon
         self.adapter_name = adapter_name
+        self.n_components = n_components if n_components else n_features
 
         # Backbone (frozen except head in phase 1)
         self.backbone = load_moment_small(
@@ -73,58 +96,60 @@ class MomentAdapterModel(nn.Module):
             forecast_horizon=horizon,
         )
 
+        # If adapter reduces dimensions, rebuild the head to match
+        if self.n_components != n_features:
+            # Compute expected in_features for new head
+            # Original: in_features = n_features * n_patches
+            # New:      in_features = n_components * n_patches
+            old_in = self.backbone.head.linear.in_features
+            n_patches = old_in // n_features
+            new_in = self.n_components * n_patches
+            old_out = self.backbone.head.linear.out_features  # = horizon
+            self.backbone.head.linear = nn.Linear(new_in, old_out, bias=True)
+            # Mark head trainable
+            for p in self.backbone.head.parameters():
+                p.requires_grad = True
+
         # Adapter
         self.adapter = build_adapter(adapter_name, n_features, n_components, **adapter_kwargs)
 
     def _run_backbone(self, x: torch.Tensor) -> torch.Tensor:
-        """Run frozen backbone on (B, D', L) input.
+        """Run backbone on (B, D', L). Returns (B, D', H).
 
-        Returns (B, D', H) forecast.
-        Gradients flow through x (from adapter encoder) but NOT through
-        backbone parameters (they have requires_grad=False).
+        Gradients flow through x (from adapter encoder) but not through
+        backbone parameters.
         """
-        # Backbone is in eval mode; no_grad would block adapter gradients.
-        # We rely on p.requires_grad=False for backbone parameters instead.
         out = self.backbone(x_enc=x)
         return out.forecast
 
     def forward(self, context: torch.Tensor) -> torch.Tensor:
-        """
-        context: (B, L, D) — multivariate time series window
-        returns: (B, H, D) — forecasts in original feature space
-        """
+        """context: (B, L, D) -> (B, H, D)."""
         if isinstance(self.adapter, NoAdapter):
-            # No adapter: (B, L, D) -> permute to (B, D, L)
             x_ch = context.permute(0, 2, 1)  # (B, D, L)
-            # Run backbone: each feature as univariate
-            # Need to unfreeze head for phase 1
             out = self.backbone(x_enc=x_ch)
-            forecast = out.forecast  # (B, D, H)
-            # Permute to (B, H, D)
-            return forecast.permute(0, 2, 1)
+            return out.forecast.permute(0, 2, 1)  # (B, H, D)
 
-        # With adapter
-        # 1. Encode: (B, L, D) -> (B, L, D')
-        encoded = self.adapter.encode(context)
-        # 2. Permute to (B, D', L) for MOMENT
-        encoded_ch = encoded.permute(0, 2, 1)
-        # 3. Backbone forecast: (B, D', L) -> (B, D', H)
-        forecast_ch = self._run_backbone(encoded_ch)
-        # 4. Permute to (B, H, D')
-        forecast = forecast_ch.permute(0, 2, 1)
-        # 5. Decode: (B, H, D') -> (B, H, D)
-        return self.adapter.decode(forecast)
+        # With adapter: encode -> backbone -> decode
+        encoded = self.adapter.encode(context)            # (B, L, D')
+        encoded_ch = encoded.permute(0, 2, 1)             # (B, D', L)
+        forecast_ch = self._run_backbone(encoded_ch)      # (B, D', H)
+        forecast = forecast_ch.permute(0, 2, 1)           # (B, H, D')
+        return self.adapter.decode(forecast)              # (B, H, D)
 
     def set_phase(self, phase: int) -> None:
-        """Set training phase (1=linear probing, 2=adapter training)."""
+        """1=linear probing, 1.5=head retrain on encoded, 2=adapter."""
         if phase == 1:
-            # Freeze backbone + train head only
+            for n, p in self.backbone.named_parameters():
+                p.requires_grad = "head" in n
+            for p in self.adapter.parameters():
+                p.requires_grad = False
+        elif phase == 1.5:
+            # Retrain head on adapter-encoded features; adapter frozen
             for n, p in self.backbone.named_parameters():
                 p.requires_grad = "head" in n
             for p in self.adapter.parameters():
                 p.requires_grad = False
         elif phase == 2:
-            # Freeze backbone + head, train adapter only
             for p in self.backbone.parameters():
                 p.requires_grad = False
             for p in self.adapter.parameters():
@@ -140,4 +165,3 @@ class MomentAdapterModel(nn.Module):
 
     def count_total(self) -> int:
         return sum(p.numel() for p in self.parameters())
-

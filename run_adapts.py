@@ -61,7 +61,7 @@ def run_one(args, run_dir: Path, dataset: str, context: int, horizon: int,
     from src.adapts_data import load_adapts_dataset, SlidingWindowDataset
     from src.preprocessing import FeatureScaler
     from src.moment_adapter import MomentAdapterModel
-    from src.adapts_train import run_two_phase_training
+    from src.adapts_train import run_training
     from torch.utils.data import DataLoader
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -123,14 +123,13 @@ def run_one(args, run_dir: Path, dataset: str, context: int, horizon: int,
     )
 
     t0 = time.time()
-    metrics = run_two_phase_training(
+    metrics = run_training(
         model=model,
         train_loader=train_loader,
         val_loader=val_loader,
         test_loader=test_loader,
         train_data=train_data,
-        phase1_epochs=args.phase1_epochs,
-        phase2_epochs=args.phase2_epochs,
+        max_epochs=args.phase2_epochs,
         lr=args.lr,
         device=device,
         early_stop_patience=args.early_stop_patience,
@@ -153,8 +152,7 @@ def run_one(args, run_dir: Path, dataset: str, context: int, horizon: int,
         "val_mae": round(metrics["val_mae"], 6),
         "test_mse": round(metrics["test_mse"], 6),
         "test_mae": round(metrics["test_mae"], 6),
-        "phase1_epochs": metrics["phase1_epochs"],
-        "phase2_epochs": metrics["phase2_epochs"],
+        "epochs": metrics["epochs"],
         "trainable_params": metrics["trainable_params"],
         "total_params": metrics["total_params"],
         "peak_vram_gb": metrics.get("peak_vram_gb", 0),
