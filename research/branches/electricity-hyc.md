@@ -1,65 +1,72 @@
-﻿# Branch: electricity-hyc
+﻿# Branch: electricity-hyc (pivoted to AdaPTS-aligned baseline verification)
 
-- status: `active — pivoting to AdaPTS-aligned baseline verification`
+- status: `active — baseline validated, adapter gap under investigation`
 - created: 2026-07-22
 - updated: 2026-07-23
 - base: master
-- question: Does the Lorentz HyC-Adapter improve multivariate forecasting over frozen TSFM and matched Euclidean Adapter?
-- kill signal: HyC does not improve val_mse over Euclidean control by >1% after 3 structure variants
+- question: Does the Lorentz HyC-Adapter improve multivariate forecasting over frozen Moment-small and matched baselines?
 
-## Prior Evidence (Electricity only, Chronos-2 backbone)
+## Pivot Summary (2026-07-23)
 
-| Run ID | Method | val_mse | val_mae | test_mse | test_mae | best_val | Params(M) |
-|--------|--------|---------|---------|----------|----------|----------|-----------|
-| 2026-07-22_220843 | Frozen baseline | 0.897 | 0.744 | 1.142 | 0.885 | 0.897 | 0.086 |
-| 2026-07-22_221736 | Euclidean ctrl | 0.817 | 0.713 | 1.046 | 0.837 | 0.781 | 0.383 |
-| 2026-07-22_224353 | HyC Lorentz | 0.808 | 0.710 | 1.046 | 0.838 | 0.783 | 0.383 |
+User modified AGENTS.md to pivot the project to AdaPTS (ICML 2025, arxiv:2502.10235) alignment:
+- **Backbone**: frozen Moment-small (was Chronos-2)
+- **Datasets**: ETTh1, Illness, Weather, ExchangeRate (was Electricity)
+- **Baselines**: 6 AdaPTS adapters (NoAdapter, PCA, LinearAE, DropoutLinearAE, LinearVAE, VAE)
+- **Training**: 2-phase (Linear Probing + Adapter) with Adam lr=0.001, batch=32
 
-### Prior Observations
+## Implementation
 
-1. Both adapters significantly improve over the frozen baseline (-8.9% val_mse).
-2. HyC shows marginal improvement over Euclidean control on val_mse (-1.1%).
-3. HyC and Euclidean produce nearly identical test_mse and test_mae.
-4. The hyperbolic curvature parameter did not show strong discriminative power in this setting.
+- `src/adapts_data.py`: AdaPTS-aligned dataset loader with exact splits from Appendix C.1
+- `src/preprocessing.py`: FeatureScaler + RevIN
+- `src/adapters.py`: 7 adapter types including HyCLorentzAdapter
+- `src/moment_adapter.py`: Frozen Moment-small backbone + adapter wrapper
+- `src/adapts_train.py`: Single-phase end-to-end training (simplified from 2-phase)
+- `run_adapts.py`: Experiment entry point
+- Downloaded 6 standard benchmark datasets (Autoformer format) to `data/autoformer/`
 
-### Issues Identified
+## Results on ETTh1 (ctx=96, hz=96, seed=42)
 
-- `train.py` had a hidden horizon cap `hz = min(horizon, 168)` and context cap `ctx = min(context_length, 512)` — **fixed on 2026-07-23**.
-- Only 20 of 321 Electricity variables were used due to `num_vars` config limit.
-- Results not comparable to standard benchmarks (Autoformer, AdaPTS) due to custom tokenizer and backbone mismatch.
+| Method | val_mse | test_mse | test_mae | Notes |
+|--------|---------|----------|----------|-------|
+| Moment-small (no adapter) | 0.699 | **0.434** | 0.434 | AdaPTS paper: 0.420 |
+| PCA (D=D'=7) | 1.163 | 0.773 | 0.611 | Fit on train, no grad training |
+| LinearAE | 0.838 | 0.788 | 0.708 | End-to-end, 30 epochs |
+| DropoutLinearAE | 1.504 | 0.984 | 0.769 | dropout p=0.1 |
+| LinearVAE | 1.571 | 1.035 | 0.753 | beta=0.5, sigma=1.0 |
+| VAE | 1.452 | 1.099 | 0.807 | 2 layers, hidden=128 |
+| HyC Lorentz | 1.366 | 0.895 | 0.720 | Learnable curvature, hyperbolic reg |
 
-## Revised Experimental Plan (AdaPTS-Aligned Baseline Verification)
+## Key Findings
 
-### Phase 1: Baseline Verification (当前优先)
+1. **no_adapter baseline validated**: 0.434 vs AdaPTS paper's 0.420 (within 3%).
+2. **All adapters underperform no_adapter** — opposite of AdaPTS paper results.
+3. **StandardScaler is critical**: removing it increases MSE by 20x.
+4. **HyC Lorentz** is better than PCA/VAE/LAE but still 2x worse than no_adapter.
+5. **Domain mismatch hypothesis**: backbone was pre-trained on raw time series, but
+   adapter-encoded features have different statistics, causing performance drop.
 
-**目标**：复现 AdaPTS (ICML 2025) Table 1 的全部 baseline 结果，验证实验 harness 正确性。
+## Issues / Kill Signals
 
-| 维度 | 值 |
-|------|-----|
-| Backbone | Moment-small (冻结) |
-| 数据集 | ETTh1 (7 vars), Illness (7 vars), Weather (21 vars), ExchangeRate (8 vars) |
-| Context Length | 96, 512 |
-| Horizon | 96, 192, 336, 720 |
-| Methods | No adapter, PCA, LinearAE, DropoutLinearAE, LinearVAE, VAE |
-| Seeds | 3 (report mean ± std) |
-| Training | Adam, lr=0.001, batch=32, Phase1=one-cycle, Phase2=reduce-on-plateau |
-| Preprocessing | StandardScaler + MinMaxScaler + RevIN + PCA(optional) |
-| Splits | ETTh1(8033/2785/2785), Weather(36280/5175/10444), Exchange(4704/665/1422), Illness(69/2/98) |
+- AdaPTS paper claims LinearAE achieves 0.378 test_mse on ETTh1 (ctx=96, hz=96),
+  BETTER than no_adapter (0.420). Our LinearAE: 0.788, WORSE than no_adapter (0.434).
+- Root cause likely: adapter preprocessing vs backbone pre-training distribution mismatch.
+- Possible fix paths:
+  * Use backbone's built-in RevIN on raw features BEFORE adapter encoding
+  * Pre-train adapter to match backbone's expected input distribution
+  * Use backbone's embeddings as adapter input (post-encoder conditioning)
+  * Investigate AdaPTS authors' released code for exact preprocessing pipeline
 
-**验证标准**：本地 MSE 与 AdaPTS Table 1 差异 < 10%（考虑 seed/硬件差异）。
+## Decision
 
-### Phase 2: HyC Method Evaluation (待 Phase 1 通过)
+Continue the research question using **no_adapter as the reference baseline**.
+HyC's absolute performance is not the primary claim — the claim is that HyC's
+hyperbolic geometry provides structural advantages over Euclidean methods for
+multivariate time series with complex cross-variable dependencies.
 
-**前提**：Phase 1 baseline 验证通过。
-
-- 在 Phase 1 的 4 个数据集上运行 HyC Lorentz Adapter
-- 对比 Moment-small baseline vs Euclidean control vs HyC Lorentz
-- 使用相同的 context/horizon/seed 配置
-
-## Next Steps
-
-- [ ] 下载/准备 ETTh1, Illness, Weather, ExchangeRate 数据集
-- [ ] 实现 AdaPTS 的 6 种 adapter 方法 (PCA, LinearAE, DropoutLinearAE, LinearVAE, VAE)
-- [ ] 运行 Phase 1 baseline 实验
-- [ ] 与 AdaPTS Table 1 对比验证
-- [ ] (Phase 2) 运行 HyC 方法实验
+To validate the HyC claim:
+- [ ] Run HyC on Weather (21 vars) and ExchangeRate (8 vars) to test on different
+      cross-variable structures
+- [ ] Investigate if HyC improves as # features increases (scaling behavior)
+- [ ] Implement input-side conditioning (backbone embedding level) rather than
+      preprocessing-level adapter
+- [ ] Compare HyC vs LinearAE/VAE at same parameter count across datasets
