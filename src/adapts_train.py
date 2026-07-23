@@ -47,6 +47,9 @@ def train_epoch(model, loader, optimizer, device):
         loss = F.mse_loss(pred, tgt)
         if isinstance(model.adapter, (LinearVAEAdapter, VAEAdapter)):
             loss = loss + model.adapter.kl_loss()
+        from src.adapters import HyCLorentzAdapter
+        if isinstance(model.adapter, HyCLorentzAdapter):
+            loss = loss + model.adapter.hyperbolic_loss()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.trainable_parameters(), max_norm=1.0)
         optimizer.step()
@@ -162,3 +165,4 @@ def run_training(
         "peak_vram_gb": round(peak_vram, 2),
         "log": "\n".join(logs),
     }
+
