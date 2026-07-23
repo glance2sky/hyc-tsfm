@@ -1,8 +1,8 @@
 ﻿branch: electricity-hyc-control
 dataset: electricity
 split: standard
-horizon: 336
-context_length: 1024
+horizon: 96
+context_length: 96
 backbone: chronos-2
 adapter: euclidean_adapter
 graph_builder: dynamic_topk

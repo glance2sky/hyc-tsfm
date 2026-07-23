@@ -1,0 +1,53 @@
+﻿# AdaPTS-aligned baseline config template
+# Use this as a template for baseline verification experiments.
+# Sweep: dataset ∈ {etth1, illness, weather, exchangerate}
+#        context_length ∈ {96, 512}
+#        horizon ∈ {96, 192, 336, 720}
+#        adapter ∈ {no_adapter, pca, linear_ae, dropout_linear_ae, linear_vae, vae}
+
+branch: adapts-baseline
+dataset: etth1
+split: standard
+context_length: 96
+horizon: 96
+backbone: moment-small
+adapter: no_adapter
+seed: 42
+batch_size: 32
+precision: bf16
+max_epochs: 50
+early_stopping: true
+output_dir: runs
+hypothesis: "Baseline verification: reproduce AdaPTS Table 1 results."
+change_scope: baseline
+change_target: adapts-alignment
+runner: external
+command: "python train.py --config ${CONFIG_PATH}"
+record: true
+
+# AdaPTS training config (Appendix C.2)
+optimizer: adam
+learning_rate: 0.001
+scheduler_phase1: one_cycle
+scheduler_phase2: reduce_on_plateau
+
+# Adapter hyperparameters (Table 3)
+# For VAE:
+vae_layers: 2
+vae_hidden_dim: 128
+vae_beta: 0.5
+vae_sigma: 1.0
+vae_dropout: 0.1
+
+# For DropoutLinearAE:
+dropout_linear_p: 0.1
+
+# Preprocessing
+preprocessing:
+  - standard_scaler
+  - minmax_scaler
+  - revin
+  - pca_optional
+
+# Seeds for statistical reporting
+seeds: [42, 123, 456]

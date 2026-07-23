@@ -73,8 +73,8 @@ def run_experiment(config: dict, run_dir: Path) -> dict:
                 raw_data = raw_data[top_idx]
                 print(f"Using top-{num_vars_limit} variables by variance")
 
-            ctx = min(context_length, 512)
-            hz = min(horizon, 168)
+            ctx = context_length
+            hz = horizon
 
             train_ds = ElectricityDataset(raw_data, split="train", context_length=ctx, horizon=hz, stride=168)
             val_ds = ElectricityDataset(raw_data, split="val", context_length=ctx, horizon=hz, stride=168)

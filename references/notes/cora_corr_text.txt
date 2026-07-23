@@ -1,0 +1,12398 @@
+
+
+[2603.21828] CoRA: Boosting Time Series Foundation Models for Multivariate Forecasting through Correlation-aware Adapter
+
+ function detectColorScheme(){
+ var theme="light";
+ var current_theme = localStorage.getItem("ar5iv_theme");
+ if(current_theme){
+ if(current_theme == "dark"){
+ theme = "dark";
+ } }
+ else if(!window.matchMedia) { return false; }
+ else if(window.matchMedia("(prefers-color-scheme: dark)").matches) {
+ theme = "dark"; }
+ if (theme=="dark") {
+ document.documentElement.setAttribute("data-theme", "dark");
+ } else {
+ document.documentElement.setAttribute("data-theme", "light"); } }
+
+ detectColorScheme();
+
+ function toggleColorScheme(){
+ var current_theme = localStorage.getItem("ar5iv_theme");
+ if (current_theme) {
+ if (current_theme == "light") {
+ localStorage.setItem("ar5iv_theme", "dark"); }
+ else {
+ localStorage.setItem("ar5iv_theme", "light"); } }
+ else {
+ localStorage.setItem("ar5iv_theme", "dark"); }
+ detectColorScheme(); }
+
+CoRA: Boosting Time Series Foundation Models for Multivariate Forecasting through Correlation-aware Adapter
+
+Hanyin Cheng
+
+1
+
+, Xingjian Wu
+
+1
+
+, Yang Shu
+
+1
+
+, Zhongwen Rao
+
+2
+
+, Lujia Pan
+
+2
+
+ 
+
+Bin Yang
+
+1
+
+, Chenjuan Guo
+
+1
+
+🖂
+
+1
+
+East China Normal University
+
+2
+Huawei Noah’s Ark Lab
+
+{hycheng,xjwu}@stu.ecnu.edu.cn
+, 
+
+{raozhongwen,panlujia}@huawei.com
+, 
+
+{yshu,byang,cjguo}@dase.ecnu.edu.cn
+, 
+
+Abstract
+
+Most existing Time Series Foundation Models (TSFMs) use channel independent modeling and focus on capturing and generalizing temporal dependencies, while neglecting the correlations among channels or overlooking the different aspects of correlations. However, these correlations play a vital role in Multivariate time series forecasting.
+To address this, we propose a 
+Co
+R
+
+relation-aware 
+A
+dapter (
+CoRA
+), a lightweight plug-and-play method that requires only fine-tuning with TSFMs and is able to capture different types of correlations, so as to improve forecast performance. Specifically, to reduce complexity, we innovatively decompose the correlation matrix into low-rank Time-Varying and Time-Invariant components. For the Time-Varying component, we further design learnable polynomials to learn dynamic correlations by capturing trends or periodic patterns. To learn positive and negative correlations that appear only among some channels, we introduce a novel dual contrastive learning method that identifies correlations through projection layers, regulated by a Heterogeneous-Partial contrastive loss during training, without introducing additional complexity in the inference stage. Extensive experiments on 10 real-world datasets demonstrate that CoRA can improve TSFMs in multivariate forecasting performance.
+
+1 
+Introduction
+
+Time Series Foundation Models (TSFMs) that show strong generalization are proposed recently. Through pre-training on large-scale time series data  
+(Wang
+ et al.
+, 
+2025d
+; Goswami
+ et al.
+, 
+2024
+; Liu
+ et al.
+, 
+2024e
+; Wang
+ et al.
+, 
+2025e
+)
+ or the use of large language models 
+(Zhou
+ et al.
+, 
+2023
+; Liu
+ et al.
+, 
+2024d
+; 
+b
+; Jin
+ et al.
+, 
+2024
+)
+, these models maintain strong reasoning abilities when handling new or unseen data.
+
+At the same time, multivariate time series forecasting, as a pivotal domain in data analysis, is widely applied in various industries 
+(Qiu
+ et al.
+, 
+2025c
+; Wu
+ et al.
+, 
+2025c
+; Liu
+ et al.
+, 
+2026a
+; Qiu
+ et al.
+, 
+2025e
+; Liu
+ et al.
+, 
+2026b
+; Wang
+ et al.
+, 
+2024b
+; Qiu
+ et al.
+, 
+2025b
+)
+. Properly modeling and utilizing correlations in multivariate time series can significantly improve the performance of forecasting models 
+(Zhang and Yan, 
+2022
+; Liu
+ et al.
+, 
+2024c
+; Wu
+ et al.
+, 
+2020
+)
+. Based on different interaction characteristics among channels, as shown in Figure 
+
+1
+
+a, correlation can be summarized into three aspects: 
+dynamic correlation (DCorr)
+ describes the variation of channel relationships over time 
+(Zhao
+ et al.
+, 
+2023
+; Cirstea
+ et al.
+, 
+2021
+)
+; 
+heterogeneous correlation (HCorr)
+ focuses on how channels interact with each other by considering positive and negative correlations 
+(Huang
+ et al.
+, 
+2023
+)
+; 
+partial correlation (PCorr)
+ emphasizes that correlation exists only among certain channels, and modeling interactions across all channels can easily introduce noise 
+(Chen
+ et al.
+, 
+2024
+; Qiu
+ et al.
+, 
+2025d
+; Liu
+ et al.
+, 
+2024a
+)
+.
+Considering more comprehensive correlations provides richer information for the models.
+
+However, most existing TSFMs focus on capturing and generalising temporal dependencies and neglect relationships among channels 
+(Goswami
+ et al.
+, 
+2024
+; Ansari
+ et al.
+, 
+2024
+; Liu
+ et al.
+, 
+2024e
+; 
+b
+; Jin
+ et al.
+, 
+2024
+; Shi
+ et al.
+, 
+2025
+)
+. Although some models like TTM 
+(Ekambaram
+ et al.
+, 
+2024b
+)
+, UniTS 
+(Gao
+ et al.
+, 
+2024
+)
+, and Moirai 
+(Woo
+ et al.
+, 
+2024
+)
+ employ different methods to model the correlations among channels, they do not comprehensively consider multiple aspects of the correlations.
+
+For example, TTM employs an MLP-based channel mixing approach, but the MLP weights remain unchanged across different time steps, thereby failing to model DCorr while indiscriminately modelling interactions among all channels, and thus failing to capture HCorr and PCorr explicitly.
+
+Figure 1: 
+ (a) Illustration of three different types of correlations, the formal definitions are provided in Appendix 
+
+A
+
+. (b) Comparisons of different plugins for learning correlations 
+
+While the attention mechanisms used in UniTS and Moirai assign different attention scores at different time points, they still
+interact all channels simultaneously without considering HCorr and PCorr, thus leading to suboptimal correlation modeling.
+Furthermore, due to the variations in correlations across different datasets, it is difficult to capture generalized correlations during the pre-training phase 
+(Ekambaram
+ et al.
+, 
+2024b
+)
+.
+
+Thus, it motivates us to design a plugin that can be fine-tuned alongside TSFMs, which avoids issues caused by correlation differences across datasets during the pre-training phase. Meanwhile, it 
+possesses
+ the ability to depict various correlations while also incorporating a lightweight design. However, this faces a major challenge:
+ balancing the complete modeling of various correlations with the lightweight design.
+
+It is intrinsically difficult to model all three correlations in a unified manner.
+Although some models could address DCorr 
+(Zhao
+ et al.
+, 
+2023
+; Cirstea
+ et al.
+, 
+2021
+)
+, HCorr 
+(Huang
+ et al.
+, 
+2023
+)
+ and PCorr 
+(Qiu
+ et al.
+, 
+2025d
+; Liu
+ et al.
+, 
+2024a
+)
+ individually, they struggle to effectively encompass various correlations simultaneously.
+Moreover, existing channel interaction methods often rely on MLPs 
+(Ekambaram
+ et al.
+, 
+2023
+; 
+2024a
+)
+, Transformers 
+(Liu
+ et al.
+, 
+2024c
+; Jiang
+ et al.
+, 
+2023
+)
+ and GNNs 
+(Wu
+ et al.
+, 
+2020
+; Cai
+ et al.
+, 
+2024
+)
+, etc., which have a time complexity of 
+
+𝒪
+
+​
+
+(
+
+N
+
+2
+
+)
+
+\mathcal{O}(N^{2})
+
+, where 
+
+N
+
+N
+
+ denotes the number of channels.
+Some methods 
+(Zhang and Yan, 
+2022
+; Chen
+ et al.
+, 
+2024
+; Nie
+ et al.
+, 
+2024
+)
+ have made efforts in reducing the complexity. However, end-to-end models such as Crossformer 
+(Zhang and Yan, 
+2022
+)
+ require modifying or redesigning the entire model structure, and thus cannot be directly used as plugins for TSFMs.
+Existing plugins are primarily designed for end-to-end forecasting models.
+CCM 
+(Chen
+ et al.
+, 
+2024
+)
+ requires additional pre-training together with the end-to-end models before it can be plugged in. C-LoRA 
+(Nie
+ et al.
+, 
+2024
+)
+ is designed to be trained with an end-to-end backbone from scratch. Overall, there is a lack of an efficient plugin specifically designed for downstream fine-tuning of TSFMs.
+More importantly, considering various correlations in these methods would lead to a higher complexity.
+
+To address this, we propose CoRA, a lightweight plug-and-play method that only requires training on a few samples with TSFMs during the fine-tuning phase.
+By considering various correlations, CoRA utilises internal representations and original predictions from TSFMs to generate an enhanced prediction, as shown in Figure 
+
+1
+
+b. To complete modeling 
+the mentioned three types of
+ correlation, we first propose the 
+Dynamic Correlation Estimation (DCE)
+ module which can learn dynamic correlation matrices. Then we design the 
+Heterogeneous-Partial Correlation Contrastive Learning (HPCL)
+ that uses the correlation matrices from DCE to learn HCorr and PCorr adaptively.
+Specifically, to achieve lightweight, we innovatively decompose the correlation matrices into two low-rank components: Time-Varying and Time-Invariant in DCE module. To better understand how DCorr evolves, we propose a learnable polynomial to capture trend or periodic patterns within the DCorr effectively.
+Afterwards, to better distinguish of HCorr, we propose channel-aware projections to map the representations into positive and negative correlation spaces. The projections are guided by the novel Heterogeneous-Partial Contrastive Loss during the training process, which enables adaptive learning of PCorr in the two HCorr spaces. As a result, we can capture 
+the mentioned three types of
+ correlations with linear complexity w.r.t. the number of channels during inference.
+Our contributions are summarized as follows:
+
+•
+ 
+
+We design a universal, lightweight plugin that allows TSFMs to capture 
+the mentioned three types of
+ correlations without re-pre-training the TSFMs.
+
+•
+ 
+
+We propose a lightweight Dynamic Correlation Estimation module that explicitly models the dynamic patterns of correlations in a lightweight manner.
+
+•
+ 
+
+We propose a novel Heterogeneous-Partial Correlation Contrastive Learning, which learns HCorr and PCorr through projection layers regulated by dual contrastive loss.
+
+•
+ 
+
+We conducted extensive experiments on 10 real-world datasets. The results show that CoRA effectively improves the performance of TSFMs in multivariate forecasting.
+
+2 
+Related Work
+
+2.1 
+Foundation Models for Time Series Forecasting
+
+TSFMs for forecasting can be divided into two sections: 
+1) LLM-based Models:
+ These methods leverage the strong
+representational capacity and sequential modeling capability of LLMs to capture complex patterns for time series modeling. Among them, GPT4TS 
+(Zhou
+ et al.
+, 
+2023
+)
+ and CALF 
+(Liu
+ et al.
+, 
+2025
+)
+ selectively modify certain parameters of LLMs
+
+to
+ enable the model to adapt to time series data. On the other hand, UniTime
+(Liu
+ et al.
+, 
+2024b
+)
+, S
+
+2
+
+IP-LLM 
+(Pan
+ et al.
+, 
+2024
+)
+, LLMMixer 
+(Kowsher
+ et al.
+, 
+2025
+)
+, and Time-LLM 
+(Jin
+ et al.
+, 
+2024
+)
+ focus on creating prompts
+to trigger time series knowledge within LLMs.
+
+2) Time Series Pre-trained Models:
+
+Pre-training on multi-domain time series equips these models with strong generalization capabilities. Among them, ROSE 
+(Wang
+ et al.
+, 
+2024a
+)
+ and Moment 
+(Goswami
+ et al.
+, 
+2024
+)
+ restore the features of time series data, enabling them to extract valuable information in an unsupervised manner. On the other hand, TimesFM 
+(Das
+ et al.
+, 
+2024
+)
+ and Timer 
+(Liu
+ et al.
+, 
+2024e
+)
+,
+using an autoregressive approach, employ next-token prediction to learn time series representations.
+Generally speaking, most TSFMs are based on channel-independent strategies, with only a few 
+(Gao
+ et al.
+, 
+2024
+; Ekambaram
+ et al.
+, 
+2024b
+; Woo
+ et al.
+, 
+2024
+)
+ modeling relatively simple inter-channel relationships. The effects of more complex correlations in TSFMs remain under-explored.
+
+2.2 
+Correlation of channels in Time Series Forecasting
+
+Channel correlation plays a crucial role in enhancing the predictions
+(Qiu
+ et al.
+, 
+2025a
+)
+. They can be divided into specialized models and plugins from a paradigm perspective.
+
+1) Correlation Models:
+ These models are typically based on foundational architectures such as MLP 
+(Ekambaram
+ et al.
+, 
+2024a
+; 
+2023
+)
+,
+GNN 
+(Shang
+ et al.
+, 
+2021
+; Cai
+ et al.
+, 
+2024
+)
+, and Transformer 
+(Liu
+ et al.
+, 
+2024c
+; Zhang and Yan, 
+2022
+)
+.
+For example, TSMixer
+(Ekambaram
+ et al.
+, 
+2023
+)
+ and TTM
+(Ekambaram
+ et al.
+, 
+2024a
+)
+ directly mix all channels using MLP.
+MTGNN
+(Wu
+ et al.
+, 
+2020
+)
+ and Ada-MsHyper
+(Shang
+ et al.
+, 
+2024a
+)
+ treat different channels as distinct nodes, performing message passing to facilitate channel interactions. Furthermore, iTransformer
+(Liu
+ et al.
+, 
+2024c
+)
+ and Crossformer
+(Zhang and Yan, 
+2022
+)
+ treat different channels as distinct tokens and utilize transformers to realize channel interaction.
+
+2) Correlation Plugins:
+
+Some plugins enhance the predictive capability of models by learning correlation 
+(Cirstea
+ et al.
+, 
+2022
+; 
+2021
+)
+.
+For example, LIFT 
+(Zhao and Shen, 
+2024
+)
+ leverages locally relationships to extract correlations. CCM 
+(Chen
+ et al.
+, 
+2024
+)
+ further performs clustering and creates dedicated prediction heads for each cluster.
+However,
+the methods above either lack comprehensive correlation modeling capabilities or possess substantial complexity.
+
+3 
+Preliminaries
+
+Time Series Forecasting.
+ Given a multivariate time series 
+
+𝐗
+
+t
+
+=
+
+(
+
+𝐱
+
+t
+
+−
+
+L
+
+:
+
+t
+
+i
+
+)
+
+i
+
+=
+
+1
+
+N
+
+∈
+
+ℝ
+
+N
+
+×
+
+L
+
+\mathbf{X}_{t}=(\mathbf{x}_{t-L:t}^{i})_{i=1}^{N}\in\mathbb{R}^{N\times L}
+
+ with a look-back window 
+
+L
+
+L
+
+ and 
+
+N
+
+N
+
+ channels, the forecasting task aims to predict the future 
+
+F
+
+F
+
+ steps 
+
+𝐘
+
+^
+
+t
+
+=
+
+(
+
+𝐱
+
+^
+
+t
+
+:
+
+t
+
++
+
+F
+
+i
+
+)
+
+i
+
+=
+
+1
+
+N
+
+∈
+
+ℝ
+
+N
+
+×
+
+F
+
+\mathbf{\hat{Y}}_{t}=(\mathbf{\hat{x}}_{t:t+F}^{i})_{i=1}^{N}\in\mathbb{R}^{N\times F}
+
+, corresponding to the ground truth 
+
+𝐘
+
+t
+
+=
+
+(
+
+𝐱
+
+t
+
+:
+
+t
+
++
+
+F
+
+i
+
+)
+
+i
+
+=
+
+1
+
+N
+
+\mathbf{Y}_{t}=(\mathbf{x}_{t:t+F}^{i})_{i=1}^{N}
+
+.
+
+Correlation-Aware Adapter for Foundation Models.
+ Consider a pre-trained Time Series Foundation Model (TSFM), denoted by 
+
+ℱ
+
+\mathcal{F}
+
+. During the downstream fine-tuning phase, the model processes the input data 
+
+𝐗
+
+t
+
+f
+
+​
+
+t
+
+\mathbf{X}_{t}^{ft}
+
+ to generate initial predictions, formulated as 
+
+𝐘
+
+^
+
+t
+
+f
+
+​
+
+t
+
+=
+
+ℱ
+
+​
+
+(
+
+𝐗
+
+t
+
+f
+
+​
+
+t
+
+)
+
+\mathbf{\hat{Y}}_{t}^{ft}=\mathcal{F}(\mathbf{X}_{t}^{ft})
+
+. Concurrently, the TSFM extracts the intermediate series representation, denoted as 
+
+𝐗
+
+~
+
+t
+
+f
+
+​
+
+t
+
+\mathbf{\tilde{X}}_{t}^{ft}
+
+.
+Given the downstream input 
+
+𝐗
+
+t
+
+f
+
+​
+
+t
+
+\mathbf{X}_{t}^{ft}
+
+, its corresponding ground truth 
+
+𝐘
+
+t
+
+f
+
+​
+
+t
+
+\mathbf{Y}_{t}^{ft}
+
+, the initial predictions 
+
+𝐘
+
+^
+
+t
+
+f
+
+​
+
+t
+
+\mathbf{\hat{Y}}_{t}^{ft}
+
+, and the latent representations 
+
+𝐗
+
+~
+
+t
+
+f
+
+​
+
+t
+
+\mathbf{\tilde{X}}_{t}^{ft}
+
+, a correlation-aware adapter is to fine-tune the base model 
+
+ℱ
+
+\mathcal{F}
+
+ to yield an adapted model 
+
+ℱ
+
+∗
+
+\mathcal{F}^{*}
+
+. Here, 
+
+ℱ
+
+∗
+
+\mathcal{F}^{*}
+
+ represents the foundation model augmented with the proposed adapter. During the inference phase, predictions on unseen test data are generated via 
+
+𝐘
+
+^
+
+t
+
+t
+
+​
+
+e
+
+​
+
+s
+
+​
+
+t
+
+=
+
+ℱ
+
+∗
+
+​
+
+(
+
+𝐗
+
+t
+
+t
+
+​
+
+e
+
+​
+
+s
+
+​
+
+t
+
+)
+
+\mathbf{\hat{Y}}_{t}^{test}=\mathcal{F}^{*}(\mathbf{X}_{t}^{test})
+
+.
+
+4 
+Methodology
+
+Figure 2: 
+The framework of CoRA. (a) CoRA begins by learning DCorr in Dynamic Correlation Estimation module. Heterogeneous Division module projects representations into positive and negative spaces for HCorr. Then CoRA conducts H-PCorr Contrastive Learning in each space to guide projection and capture PCorr. (b) The DCorr Estimation module estimates correlations by combining Rule-based Correlations and Learnable Correlations, which are computed by Time-aware Polynomial and Time-Varying and Time-Invariant (T-T) Composition. (c) H-PCorr contrastive learning minimizes distances between strongly correlated channels and maximizes separation between weakly correlated channels in both positive and negative spaces.
+
+In this work, we propose a 
+Cor
+relation-aware 
+A
+dapter (
+CoRA
+), a lightweight plugin that allows the TSFMs to capture various correlations during the fine-tuning stage. The framework of CoRA is visualized in Figure 
+
+2
+
+ 
+.
+ CoRA operates on input series, original predictions, and representations from TSFMs to enhance the prediction accuracy.
+Our method consists of four processes: 
+(i) Dynamic Correlation Estimation.
+
+This module utilize representations from TSFMs and input series to learn dynamic correlations and generate correlation matrices that guide subsequent contrastive learning.
+
+(ii) Heterogeneous Division.
+
+Some channels show dependencies on positive correlations, whereas some others show negative correlations. To better capture HCorr, we design the this module to process the representations from the backbone and learn representations of positive and negative correlations separately.
+
+(iii) Heterogeneous Partial Correlation (H-PCorr) Contrastive Learning.
+
+We propose H-PCorr Contrastive Learning within each representation of HCorr to learn PCorr by clustering only correlated channels.
+
+(iv) Heterogeneous Fusion and Prediction.
+
+Finally, we fuse the representations after contrastive learning for positive and negative correlations in Heterogeneous Fusion module and generate new predictions. Then, both original and new predictions are gated and added together.
+
+4.1 
+Dynamic Correlation Estimation
+
+Channels exhibit both stable dependencies that do not
+change across time and fluctuations that change across time. Motivated by this, we introduce an innovative method that decomposes the 
+learnable part of
+ correlation matrix 
+
+𝑴
+
+t
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+∈
+
+ℝ
+
+N
+
+×
+
+N
+
+\bm{M}^{corr}_{t}\in\mathbb{R}^{N\times N}
+
+ at time 
+
+t
+
+t
+
+ into two low-rank components: Time-Varying 
+
+𝑸
+
+t
+
+∈
+
+ℝ
+
+N
+
+×
+
+M
+
+\bm{Q}_{t}\in\mathbb{R}^{N\times M}
+
+ and Time-Invariant 
+
+𝑽
+
+∈
+
+ℝ
+
+M
+
+×
+
+M
+
+\bm{V}\in\mathbb{R}^{M\times M}
+
+, which can separate distinct correlation components, as illustrated in Figure 
+
+3
+
+. 
+Here, 
+
+𝑹
+
+∈
+
+ℝ
+
+N
+
+×
+
+N
+
+\bm{R}\in\mathbb{R}^{N\times N}
+
+ denotes the rule-based correlation matrix which is added to the learnable part to incorporate more prior knowledge for enhancing correlation estimation. 
+
+M
+
+M
+
+ is the hyperparameter for the post-decomposition rank, with 
+
+M
+
+&lt;
+
+N
+
+M&lt;N
+
+.
+This decomposition of the learnable part offers greater parameter efficiency, yet remains functionally equivalent to conventional additive decomposition 
+(Cirstea
+ et al.
+, 
+2021
+)
+, as formally proven in Theorem 
+
+1
+
+.
+
+Figure 3: 
+The details of DCorr Estimation
+
+We estimate the two components separately and then compose them back into the original correlation. The Time-Varying component represents the fluctuations in correlations across time. As time series data inherently have trends and periodic characteristics, the correlations that measure their dependencies also exhibit such variations across the entire time series
+ 
+(Liu
+ et al.
+, 
+2022
+)
+.
+Thus, we propose Learnable Time-aware Polynomials to estimate the changes, as polynomials can be effective in modeling temporal patterns by sharing a common basis across different time steps.
+Based on a global adaptive method, the Time-Invariant component aims to capture the stable dependencies among channels that do not change over time. Finally, we compute the correlation matrix 
+
+𝑴
+
+t
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+\bm{M}^{corr}_{t}
+
+ by composing learnable correlations and combining with the rule-based correlation 
+
+𝑹
+
+\bm{R}
+
+. This correlation matrix 
+is
+ then used for H-PCorr Contrastive Learning.
+
+4.1.1 
+Learnable Time-aware Polynomials
+
+Most existing approaches 
+(Shang
+ et al.
+, 
+2024a
+; Cirstea
+ et al.
+, 
+2021
+; Zhao
+ et al.
+, 
+2023
+)
+ struggle to accurately express the time-varying characteristics of DCorr due to the lack of explicit modeling of dynamic regularities.
+
+In a stationary time series, we can use a well-behaved mathematical function to effectively approximate the fluctuations of the correlation. Considering that high-order polynomials provide better non-linear capacity than first-order ones, we use learnable polynomials to estimate 
+
+𝑸
+
+t
+
+\bm{Q}_{t}
+
+. The proof of this approximation capability is detailed in Theorem 
+
+2
+
+.
+
+We construct a 
+
+K
+
+K
+
+-order Time-aware Polynomials with a shared matrix basis:
+
+𝑸
+
+t
+
+\displaystyle\bm{Q}_{t}
+
+=
+
+∑
+
+i
+
+=
+
+0
+
+K
+
+C
+
+i
+
+,
+
+t
+
+​
+
+𝒒
+
+i
+
+,
+
+(
+
+𝒒
+
+i
+
+=
+
+𝒒
+
+⊙
+
+𝒒
+
+⊙
+
+⋯
+
+⊙
+
+𝒒
+
+⏟
+
+i
+
+​
+
+ times
+
+)
+
+,
+
+\displaystyle=\sum_{i=0}^{K}C_{i,t}\bm{q}^{i},~(\bm{q}^{i}=\underbrace{\bm{q}\odot\bm{q}\odot\cdots\odot\bm{q}}_{i\text{ times}})~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(1)
+
+where 
+
+𝑸
+
+t
+
+∈
+
+ℝ
+
+N
+
+×
+
+M
+
+\bm{Q}_{t}\in\mathbb{R}^{N\times M}
+
+ denote the Time-Varying component at time step 
+
+t
+
+t
+
+. 
+
+C
+
+i
+
+,
+
+t
+
+∈
+
+ℝ
+
+N
+
+C_{i,t}\in\mathbb{R}^{N}
+
+ is the 
+
+i
+
+i
+
+-th coefficient that varies over time, while 
+
+𝒒
+
+∈
+
+ℝ
+
+N
+
+×
+
+M
+
+\bm{q}\in\mathbb{R}^{N\times M}
+
+ is the globally learnable basis, which represents the pattern of changes over time. 
+We define 
+
+𝒒
+
+i
+
+\bm{q}^{i}
+
+ as the 
+
+i
+
+i
+
+-times Hadamard product of the matrix 
+
+𝒒
+
+\bm{q}
+
+, where the operation 
+
+⊙
+
+\odot
+
+ is the element-wise Hadamard product.
+
+For convenience, we define the 
+collection
+ of 
+
+C
+
+i
+
+,
+
+t
+
+C_{i,t}
+
+ as the matrix 
+
+𝓒
+
+t
+
+=
+
+(
+
+C
+
+0
+
+,
+
+t
+
+,
+
+⋯
+
+​
+
+C
+
+K
+
+,
+
+t
+
+)
+
+∈
+
+ℝ
+
+N
+
+×
+
+K
+
+\bm{\mathcal{C}}_{t}=(C_{0,t},\cdots C_{K,t})\in\mathbb{R}^{N\times K}
+
+.
+It is the dependency coefficient of each channel for pattern 
+
+q
+
+i
+
+q^{i}
+
+ and exhibits different values at different times, determined by specific data. 
+Therefore
+, we learn the mapping 
+
+f
+
+f
+
+ between the representations of time series 
+
+𝑿
+
+~
+
+t
+
+\bm{\tilde{X}}_{t}
+
+ and coefficients 
+
+𝓒
+
+t
+
+\bm{\mathcal{C}}_{t}
+
+ to estimate it 
+:
+
+𝓒
+
+t
+
+\displaystyle\bm{\mathcal{C}}_{t}
+
+=
+
+f
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+)
+
+∈
+
+ℝ
+
+N
+
+×
+
+K
+
+.
+
+\displaystyle=f(\bm{\tilde{X}}_{t})\in\mathbb{R}^{N\times K}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(2)
+
+Since only the polynomial coefficients need to be estimated with 
+
+f
+
+f
+
+, rather than the entire varying component, we can use a simple MLP to implement it.
+
+4.1.2 
+Time-Varying and Time-Invariant Composition
+
+Since the time-invariant part does not change over time, it should be globally unique. Inspired by self-learned graphs 
+(Shang
+ et al.
+, 
+2024a
+; Wu
+ et al.
+, 
+2020
+)
+, we use global learnable vectors to capture the implicit stable dependencies among channels:
+
+𝑽
+
+\displaystyle\bm{V}
+
+=
+
+Sigmoid
+
+​
+
+(
+
+ReLU
+
+​
+
+(
+
+𝑬
+
+1
+
+​
+
+𝑬
+
+2
+
+T
+
+)
+
+)
+
+,
+
+\displaystyle=\text{Sigmoid}(\text{ReLU}(\bm{E}_{1}\bm{E}_{2}^{T}))~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(3)
+
+where
+ 
+
+𝑽
+
+∈
+
+ℝ
+
+M
+
+×
+
+M
+
+\bm{V}\in\mathbb{R}^{M\times M}
+
+ denote the Time-Invariant component of DCorr. 
+
+𝑬
+
+1
+
+,
+
+𝑬
+
+2
+
+∈
+
+ℝ
+
+M
+
+×
+
+d
+
+e
+
+\bm{E}_{1},\bm{E}_{2}\in\mathbb{R}^{M\times d_{e}}
+
+ are learnable vectors, 
+
+d
+
+e
+
+d_{e}
+
+ is used to expand the dimensions, thereby enhancing the representation capacity.
+
+As the statistics-based Pearson coefficient can describe simple linear correlation, we use it as the initialization for the final DCorr and build upon it to learn more complex correlations. The Pearson coefficient is calculated as follows:
+
+r
+
+x
+
+,
+
+y
+
+=
+
+∑
+
+i
+
+=
+
+1
+
+L
+
+(
+
+x
+
+i
+
+−
+
+x
+
+¯
+
+)
+
+​
+
+(
+
+y
+
+i
+
+−
+
+y
+
+¯
+
+)
+
+∑
+
+i
+
+=
+
+1
+
+L
+
+(
+
+x
+
+i
+
+−
+
+x
+
+¯
+
+)
+
+2
+
+​
+
+∑
+
+i
+
+=
+
+1
+
+L
+
+(
+
+y
+
+i
+
+−
+
+y
+
+¯
+
+)
+
+2
+
+,
+
+\displaystyle r_{x,y}=\frac{\sum_{i=1}^{L}(x_{i}-\bar{x})(y_{i}-\bar{y})}{\sqrt{\sum_{i=1}^{L}(x_{i}-\bar{x})^{2}}\sqrt{\sum_{i=1}^{L}(y_{i}-\bar{y})^{2}}}{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(4)
+
+where 
+
+x
+
+,
+
+y
+
+x,y
+
+ are two variables in 
+
+𝑿
+
+t
+
+\bm{X}_{t}
+
+; 
+
+r
+
+x
+
+,
+
+y
+
+r_{x,y}
+
+ denotes the correlation coefficient among them, while 
+
+x
+
+¯
+
+\bar{x}
+
+ and 
+
+y
+
+¯
+
+\bar{y}
+
+ indicate the mean values of 
+
+x
+
+x
+
+ and 
+
+y
+
+y
+
+, respectively, 
+
+L
+
+L
+
+ is the size of input series. We use 
+
+𝑹
+
+∈
+
+ℝ
+
+N
+
+×
+
+N
+
+\bm{R}\in\mathbb{R}^{N\times N}
+
+ to denote the 
+collection
+ of 
+
+r
+
+r
+
+.
+Overall, our DCorr includes rule-based correlation 
+
+𝑹
+
+\bm{R}
+
+, time-varying components 
+
+𝑸
+
+t
+
+\bm{Q}_{t}
+
+, and time-invariant components 
+
+𝑽
+
+\bm{V}
+
+.
+
+The final estimated correlation is formulated as the sum of the learnable and rule-based parts in the following equation:
+
+𝑴
+
+t
+
+corr
+
+=
+
+𝑹
+
++
+
+𝑸
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+t
+
+T
+
+.
+
+\displaystyle\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}\bm{M}_{t}^{\text{corr}}=\bm{R}+\bm{Q}_{t}\bm{V}{\bm{Q}_{t}}^{T}.
+
+(5)
+
+4.2 
+Heterogeneous Correlation Division
+
+Positive and negative correlations affect the channels differently, and the proportion of their contribution also varies among different channels. Motivated by Squeeze-and-Excitation 
+(Hu
+ et al.
+, 
+2018
+)
+ (SE), we propose a channel-aware projector that adjusts the weights of channels based on contextual information during projection to better project the representations into positive and negative 
+spaces
+ and learn Heterogeneous Correlation (HCorr).
+
+To distinguish the dependency of channels on Heterogeneous Correlation, we project the representations into two spaces. Specifically, we use SE mechanism to aggregate contextual information over time and adaptively calculate projection weights among channels.
+The channel-aware projection layer 
+
+𝒫
+
+\mathcal{P}
+
+ with 
+
+𝑿
+
+~
+
+t
+
+in
+
+\bm{\tilde{X}}_{t}^{\text{in}}
+
+ and 
+
+𝑿
+
+~
+
+t
+
+out
+
+\bm{\tilde{X}}_{t}^{\text{out}}
+
+ is shown as follows:
+
+𝑿
+
+~
+
+t
+
+proj
+
+=
+
+MLP
+
+1
+
+​
+
+(
+
+LayerNorm
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+in
+
+)
+
+)
+
+∈
+
+ℝ
+
+P
+
+×
+
+N
+
+×
+
+d
+
+,
+
+\displaystyle\bm{\tilde{X}}_{t}^{\text{proj}}=\text{MLP}_{1}(\text{LayerNorm}(\bm{\tilde{X}}_{t}^{\text{in}}))\in\mathbb{R}^{P\times N\times d}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(6)
+
+𝑾
+
+=
+
+SoftMax
+
+​
+
+(
+
+MLP
+
+2
+
+​
+
+(
+
+LayerNorm
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+in
+
+)
+
+)
+
+)
+
+∈
+
+ℝ
+
+N
+
+,
+
+\displaystyle\bm{W}=\text{SoftMax}(\text{MLP}_{2}({\text{LayerNorm}(\bm{\tilde{X}}_{t}^{\text{in}})}))\in\mathbb{R}^{N}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(7)
+
+𝑿
+
+~
+
+t
+
+out
+
+=
+
+𝑿
+
+~
+
+t
+
+in
+
++
+
+𝑿
+
+~
+
+t
+
+proj
+
+⊙
+
+expand
+
+​
+
+(
+
+𝑾
+
+)
+
+,
+
+\displaystyle\bm{\tilde{X}}_{t}^{\text{out}}=\bm{\tilde{X}}_{t}^{\text{in}}+\bm{\tilde{X}}_{t}^{\text{proj}}\odot\text{expand}(\bm{W})~,
+
+(8)
+
+where LayerNorm
+ refers to the layer normalization operation, which enhances the model’s generalisation ability; 
+
+MLP
+
+1
+
+:=
+
+ℝ
+
+d
+
+→
+
+ℝ
+
+d
+
+\text{MLP}_{1}:=\mathbb{R}^{d}\to\mathbb{R}^{d}
+
+ is used for preliminary projection; 
+
+MLP
+
+2
+
+:=
+
+ℝ
+
+P
+
+×
+
+d
+
+→
+
+ℝ
+
+1
+
+\text{MLP}_{2}:=\mathbb{R}^{P\times d}\to\mathbb{R}^{1}
+
+ is used to compute channel weights; 
+
+P
+
+P
+
+ denotes the number of patches; 
+
+𝑾
+
+\bm{W}
+
+ denotes the adaptive channel weight; 
+
+expand
+
+​
+
+(
+
+⋅
+
+)
+
+\text{expand}(\cdot)
+
+ denotes the dimension expansion operation.
+
+We perform two identical projection transformations on 
+
+𝑿
+
+~
+
+t
+
+\bm{\tilde{X}}_{t}
+
+ to obtain the representations of the positive and negative latent spaces
+:
+
+𝑿
+
+~
+
+t
+
+pos
+
+=
+
+𝒫
+
+1
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+)
+
+∈
+
+ℝ
+
+(
+
+P
+
+×
+
+N
+
+×
+
+d
+
+)
+
+,
+
+𝑿
+
+~
+
+t
+
+neg
+
+=
+
+𝒫
+
+2
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+)
+
+∈
+
+ℝ
+
+(
+
+P
+
+×
+
+N
+
+×
+
+d
+
+)
+
+,
+
+\displaystyle\bm{\tilde{X}}_{t}^{\text{pos}}=\mathcal{P}_{1}(\bm{\tilde{X}}_{t})\in\mathbb{R}^{(P\times N\times d)},~\bm{\tilde{X}}_{t}^{\text{neg}}=\mathcal{P}_{2}(\bm{\tilde{X}}_{t})\in\mathbb{R}^{(P\times N\times d)}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(9)
+
+where 
+
+𝒫
+
+1
+
+\mathcal{P}_{1}
+
+ and 
+
+𝒫
+
+2
+
+\mathcal{P}_{2}
+
+ are the proposed channel-aware projection operations with distinct learned parameters, and they are implemented as multi-layer architectures of 
+
+𝒫
+
+\mathcal{P}
+
+.
+
+𝑿
+
+~
+
+t
+
+pos
+
+\bm{\tilde{X}}_{t}^{\text{pos}}
+
+ and 
+
+𝑿
+
+~
+
+t
+
+neg
+
+\bm{\tilde{X}}_{t}^{\text{neg}}
+
+ are representations projected into spaces of positive and negative correlations, respectively. They contain channel information with adaptive adjustments and will subsequently be used for contrastive learning.
+
+It is noteworthy that the Heterogeneous Correlation Division module cannot directly accomplish the disentanglement of heterogeneous correlations. Instead, this separation is achieved under the guidance of the contrastive learning framework detailed in the next section.
+
+4.3 
+Heterogeneous Partial Correlation Contrastive Learning
+
+To capture Partial Correlation, we design Partial Contrastive Learning, which uses the correlation matrix derived from Dynamic Correlation Estimation (DCE)
+and representations from Heterogeneous Correlation Division (HD) to enable adaptive correlation learning.
+
+We leverage Contrastive Learning’s advantages for clustering to capture PCorr 
+(Yang
+ et al.
+, 
+2023
+)
+. Compared to existing methods 
+(Chen
+ et al.
+, 
+2024
+; Qiu
+ et al.
+, 
+2025d
+)
+, this approach facilitates the fine-grained interaction among channels. Moreover, it does not add an extra burden during inference.
+
+First based on the estimated correlation 
+
+𝑴
+
+t
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+\bm{M}_{t}^{corr}
+
+, we define the heterogeneous correlations as 
+
+𝑴
+
+t
+
+pos
+
+\bm{M}_{t}^{\text{pos}}
+
+ and 
+
+𝑴
+
+t
+
+neg
+
+\bm{M}_{t}^{\text{neg}}
+
+ to decouple the complex interactions among channels:
+
+𝑴
+
+t
+
+pos
+
+=
+
+{
+
+m
+
+t
+
+corr
+
+,
+
+if 
+
+​
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+&gt;
+
+ϵ
+
+0
+
+,
+
+e
+
+​
+
+l
+
+​
+
+s
+
+​
+
+e
+
+,
+
+𝑴
+
+t
+
+neg
+
+=
+
+{
+
+m
+
+t
+
+corr
+
+,
+
+if 
+
+​
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+&lt;
+
+−
+
+ϵ
+
+0
+
+,
+
+e
+
+​
+
+l
+
+​
+
+s
+
+​
+
+e
+
+,
+
+\displaystyle\bm{M}_{t}^{\text{pos}}=\begin{cases}m_{t}^{\text{corr}},&amp;\text{if }corr&gt;\epsilon\\
+0,&amp;else\end{cases},~~\bm{M}_{t}^{\text{neg}}=\begin{cases}m_{t}^{\text{corr}},&amp;\text{if }corr&lt;-\epsilon\\
+0,&amp;else\end{cases}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(10)
+
+where 
+
+m
+
+t
+
+corr
+
+m_{t}^{\text{corr}}
+
+ is the element of 
+
+𝑴
+
+t
+
+corr
+
+\bm{M}_{t}^{\text{corr}}
+
+, 
+
+ϵ
+
+\epsilon
+
+ is the learnable threshold. The following process is for the positive correlation in the positive latent space; the same operation is performed on the negative latent spaces.
+
+The matrix 
+
+𝑴
+
+t
+
+pos
+
+\bm{M}^{\text{pos}}_{t}
+
+ is used to select positive and negative samples for each channel. In the designed contrastive learning if 
+
+𝑴
+
+t
+
+pos
+
+​
+
+[
+
+i
+
+,
+
+j
+
+]
+
+=
+
+0
+
+\bm{M}_{t}^{\text{pos}}[i,j]=0
+
+, it is considered a negative pair; otherwise, it is considered a positive pair.
+The loss for the positive correlation can be expressed as follows:
+
+ℒ
+
+pos
+
+=
+
+−
+
+1
+
+N
+
+​
+
+∑
+
+i
+
+=
+
+1
+
+N
+
+l
+
+​
+
+o
+
+​
+
+g
+
+​
+
+(
+
+∑
+
+j
+
+=
+
+1
+
+N
+
+𝑴
+
+t
+
+pos
+
+​
+
+[
+
+i
+
+,
+
+j
+
+]
+
+​
+
+exp
+
+​
+
+(
+
+sim
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+pos
+
+​
+
+[
+
+i
+
+]
+
+,
+
+𝑿
+
+~
+
+t
+
+pos
+
+​
+
+[
+
+j
+
+]
+
+)
+
+/
+
+τ
+
+)
+
+∑
+
+k
+
+=
+
+1
+
+N
+
+exp
+
+​
+
+(
+
+sim
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+pos
+
+​
+
+[
+
+i
+
+]
+
+,
+
+𝑿
+
+~
+
+t
+
+pos
+
+​
+
+[
+
+k
+
+]
+
+)
+
+/
+
+τ
+
+)
+
+)
+
+,
+
+\displaystyle\mathcal{L}_{\text{pos}}=-\frac{1}{N}\sum_{i=1}^{N}log(\frac{\sum_{j=1}^{N}\bm{M}_{t}^{\text{pos}}[i,j]\text{exp}(\text{sim}(\bm{\tilde{X}}_{t}^{\text{pos}}[i],\bm{\tilde{X}}_{t}^{\text{pos}}[j])/\tau)}{\sum_{k=1}^{N}\text{exp}(\text{sim}(\bm{\tilde{X}}_{t}^{\text{pos}}[i],\bm{\tilde{X}}_{t}^{\text{pos}}[k])/\tau)}){\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(11)
+
+where 
+
+sim
+
+​
+
+(
+
+⋅
+
+)
+
+\text{sim}(\cdot)
+
+ represents the cosine similarity, and 
+
+τ
+
+\tau
+
+ is the temperature coefficient used to control the degree of contrastive learning constraints. We do this for negative correlation in a similar way. The following equation gives the total auxiliary loss:
+
+ℒ
+
+aux
+
+=
+
+ℒ
+
+pos
+
++
+
+ℒ
+
+neg
+
+.
+
+\displaystyle\mathcal{L}_{\text{aux}}=\mathcal{L}_{\text{pos}}+\mathcal{L}_{\text{neg}}.
+
+(12)
+
+4.4 
+Heterogeneous Fusion and prediction
+
+Finally, we project the representations of the two heterogeneous latent spaces into a shared space and then fuse them to perform prediction. Considering that some channels may require more correlation interaction while others may require more independence, we conduct a convex combination
+:
+
+𝑿
+
+~
+
+t
+
+pos
+
+=
+
+𝒫
+
+3
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+pos
+
+)
+
+,
+
+\displaystyle\bm{\tilde{X}}_{t}^{\text{pos}}=\mathcal{P}_{3}(\bm{\tilde{X}}_{t}^{\text{pos}}),
+
+𝑿
+
+~
+
+t
+
+neg
+
+=
+
+𝒫
+
+4
+
+​
+
+(
+
+𝑿
+
+~
+
+t
+
+neg
+
+)
+
+,
+
+\displaystyle~~\bm{\tilde{X}}_{t}^{\text{neg}}=\mathcal{P}_{4}(\bm{\tilde{X}}_{t}^{\text{neg}}),
+
+(13)
+
+𝒀
+
+^
+
+t
+
+∗
+
+=
+
+β
+
+Linear
+
+(
+
+𝑿
+
+~
+
+t
+
+pos
+
+\displaystyle\hat{\bm{Y}}_{t}^{*}=\beta~\text{Linear}(\bm{\tilde{X}}_{t}^{\text{pos}}
+
++
+
+𝑿
+
+~
+
+t
+
+neg
+
+)
+
++
+
+(
+
+1
+
+−
+
+β
+
+)
+
+𝒀
+
+^
+
+t
+
+,
+
+\displaystyle+\bm{\tilde{X}}_{t}^{\text{neg}})+(1-\beta)~\hat{\bm{Y}}_{t}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(14)
+
+where 
+
+𝒫
+
+3
+
+\mathcal{P}_{3}
+
+ and 
+
+𝒫
+
+4
+
+\mathcal{P}_{4}
+
+ consist of 
+
+l
+
+2
+
+l_{2}
+
+ projection layers like 
+
+𝒫
+
+\mathcal{P}
+
+, as given by equations (
+
+6
+
+-
+
+8
+
+). 
+Linear
+ represents the linear prediction head, 
+
+β
+
+∈
+
+[
+
+0
+
+,
+
+1
+
+]
+
+N
+
+\beta\in[0,1]^{N}
+
+ is a learning parameter denotes the gated weight.
+
+4.5 
+Complexity Analysis
+
+The computational complexities are 
+
+𝒪
+
+​
+
+(
+
+N
+
+2
+
+)
+
+\mathcal{O}(N^{2})
+
+ for the DCorr Estimation (DCE, Section 
+
+4.1
+
+) and H-PCorr Contrastive learning (HPCL, Section 
+
+4.3
+
+), and 
+
+𝒪
+
+​
+
+(
+
+N
+
+)
+
+\mathcal{O}(N)
+
+ for HCorr Division (HD, Section 
+
+4.2
+
+).
+Most of the complexity arises from DCE and HPCL, which are only required during training. In the inference phase, since CoRA only includes HD modules, the time complexity is 
+
+𝒪
+
+​
+
+(
+
+N
+
+)
+
+\mathcal{O}(N)
+
+.
+
+Figure 
+
+5
+
+ shows CoRA imposes only minimal additional time on TSFMs, during fine-tuning and inference.
+The details of complexity analysis are included in Appendix 
+
+B
+
+.
+
+5 
+Theoretical Analysis
+
+5.1 
+The significance of Time-Varying and Time-Invariant Composition
+
+A straightforward approach to modeling dynamic correlations is to decompose the correlation matrix into the sum of a time-varying matrix and a time-invariant matrix 
+(Cirstea
+ et al.
+, 
+2021
+; Wu
+ et al.
+, 
+2019
+)
+.
+However, this approach has parameter complexity. Our method can reduce the complexity while achieving the same effect.
+
+Theorem 1
+
+When the time series is locally stationary, the Time-Varying and Time-Invariant Decomposition allows 
+
+𝐐
+
+t
+
+​
+
+𝐕
+
+​
+
+𝐐
+
+t
+
+T
+
+\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}
+
+ to contain both time-varying and time-invariant information, like conventional additive decomposition.
+
+Specifically, 
+
+𝐐
+
+t
+
+​
+
+𝐕
+
+​
+
+𝐐
+
+t
+
+T
+
+\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}
+
+ can be expressed as the sum of a time-invariant matrix 
+
+𝐌
+
+i
+
+\bm{M}_{i}
+
+ and a time-varying matrix 
+
+𝐌
+
+v
+
+\bm{M}_{v}
+
+, as shown below:
+
+𝑸
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+t
+
+T
+
+=
+
+𝑴
+
+i
+
++
+
+𝑴
+
+v
+
+.
+
+\displaystyle\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}=\bm{M}_{i}+\bm{M}_{v}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(15)
+
+This indicates that our decomposition approach remains functionally equivalent to conventional additive decomposition. Notably, the expression 
+
+𝑸
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+t
+
+T
+
+\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}
+
+ is the learnable component of the correlation matrix 
+
+𝑴
+
+t
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+\bm{M}_{t}^{corr}
+
+, as defined in Equation 
+
+5
+
+.
+
+5.2 
+The fitting ability of Time-aware Polynomials
+
+Time-aware polynomials can model complex time-varying correlation relationships, and the error bound decreases as the degree 
+
+K
+
+K
+
+ of the polynomial increases.
+
+Theorem 2
+
+When the time series is locally stationary, we can approximate the underlying correlation matrix with a high-order polynomial.
+
+Specifically, assuming that the correlation is a smooth function of the basis 
+
+𝐪
+
+\bm{q}
+
+, the true correlation component 
+
+𝐐
+
+𝐭
+
+∗
+
+\bm{Q_{t}}^{*}
+
+ can be expressed as 
+
+ℱ
+
+​
+
+(
+
+𝐪
+
+)
+
+\mathcal{F}(\bm{q})
+
+. The error bound can be formalized as follows.
+
+|
+
+𝑸
+
+𝒕
+
+∗
+
+−
+
+𝑸
+
+𝒕
+
+|
+
+=
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+−
+
+|
+
+𝒒
+
+|
+
+,
+
+|
+
+𝒒
+
+|
+
+]
+
+.
+
+\displaystyle|\bm{Q_{t}}^{*}-\bm{Q_{t}}|=\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[-|\bm{q}|,|\bm{q}|]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(16)
+
+This indicates that by selecting an appropriate 
+
+K
+
+K
+
+, we can strike an effective balance between model effectiveness and computational efficiency, thereby enabling the efficient estimation of dynamic correlations.
+
+We provide the proof of Theorems 1-2 in the Appendix 
+
+C
+
+.
+
+6 
+Experiment
+
+6.1 
+Experimental Details
+
+Datasets.
+
+To conduct comprehensive and fair comparisons for different models, we
+conduct experiments on ten well-known forecasting benchmarks as the target datasets, including ETT (4 subsets), Electricity, Traffic, Solar, weather, AQShunyi and ZafNoo, which cover multiple domains. More details of the benchmark datasets are included in Table 
+
+4
+
+ of Appendix 
+
+D.1
+
+.
+
+Baselines and Implementation.
+
+We choose the latest state-of-the-art models to serve as baselines, including 3 Time Series LLM-based models (GPT4TS, AutoTimes, UniTime) and 3 Time Series pre-trained models (Moment, Chronos, Timer). We utilize the TSFM-Bench 
+(Li
+ et al.
+, 
+2025
+)
+ code repository for unified evaluation. More implementation details are included in 
+
+D.3
+
+. To keep consistent with previous works, we adopt Mean Squared Error (MSE) and Mean Absolute Error (MAE) as evaluation metrics. We
+provide our code at 
+https://github.com/decisionintelligence/CoRA
+.
+
+6.2 
+Main Results
+
+Comprehensive forecasting results of TSFMs with and without using CoRA are listed in Table 
+
+1
+
+. We have the following observations:
+i) Compared to fine-tuning without CoRA, fine-tuning with CoRA achieves better results in average results and results of different forecasting horizons (Table 
+
+6
+
+ and Table 
+
+7
+
+, in Appendix 
+
+E
+
+) for both LLM-based models and time series pre-trained models, even in 5% few-shot settings. ii) Sharing the same pre-trained parameters, TTM’s Channel-Dependent (CD) and Channel-Independent (CI) versions differ only in their module configurations during downstream fine-tuning. We implement a CI version of TTM, fine-tuned with CoRA and compare it with a CD version which is fine-tuned without CoRA. The better performance of the former demonstrates that considering 
+the mentioned three types of
+ correlations allows the model to better understand the inter-channels interaction.
+
+Table 1: 
+Multivariate forecasting results in the 5% few-shot setting with MSE are averaged across four different forecasting horizons 
+
+H
+
+∈
+
+{
+
+96
+
+,
+
+192
+
+,
+
+336
+
+,
+
+720
+
+}
+
+H\in\{96,192,336,720\}
+
+.The better results are highlighted in 
+bold
+. Full and MAE results are available in Appendix 
+
+E
+
+.
+
+Model
+
+LLM-based
+
+Pre-trained
+
+GPT4TS (2023)
+
+CALF (2025)
+
+UniTime (2024)
+
+Moment (2024)
+
+Timer (2024)
+
+TTM (2024)
+
+ 
+
+Plugin
+
+✗
+
+✓
+
+✗
+
+✓
+
+✗
+
+✓
+
+✗
+
+✓
+
+✗
+
+✓
+
+✗
+
+✓
+
+ETTh1
+
+0.468
+
+0.456
+
+0.443
+
+0.434
+
+0.739
+
+0.714
+
+0.550
+
+0.543
+
+0.444
+
+0.432
+
+0.405
+
+0.397
+
+ETTh2
+
+0.375
+
+0.362
+
+0.373
+
+0.367
+
+0.399
+
+0.386
+
+0.370
+
+0.365
+
+0.356
+
+0.350
+
+0.343
+
+0.340
+
+ETTm1
+
+0.389
+
+0.379
+
+0.373
+
+0.364
+
+0.408
+
+0.394
+
+0.455
+
+0.452
+
+0.360
+
+0.356
+
+0.357
+
+0.353
+
+ETTm2
+
+0.279
+
+0.269
+
+0.272
+
+0.264
+
+0.292
+
+0.281
+
+0.279
+
+0.275
+
+0.262
+
+0.257
+
+0.259
+
+0.254
+
+Electricity
+
+0.208
+
+0.201
+
+0.173
+
+0.168
+
+0.201
+
+0.195
+
+0.202
+
+0.200
+
+0.241
+
+0.236
+
+0.179
+
+0.177
+
+Traffic
+
+0.441
+
+0.431
+
+0.436
+
+0.425
+
+0.455
+
+0.446
+
+0.451
+
+0.444
+
+0.456
+
+0.447
+
+0.486
+
+0.481
+
+Solar
+
+0.256
+
+0.245
+
+0.230
+
+0.224
+
+0.253
+
+0.248
+
+0.227
+
+0.223
+
+0.217
+
+0.213
+
+0.270
+
+0.266
+
+Weather
+
+0.254
+
+0.245
+
+0.238
+
+0.231
+
+0.255
+
+0.243
+
+0.252
+
+0.249
+
+0.241
+
+0.236
+
+0.226
+
+0.224
+
+AQShunyi
+
+0.850
+
+0.831
+
+0.733
+
+0.716
+
+0.743
+
+0.717
+
+0.694
+
+0.681
+
+0.734
+
+0.724
+
+0.700
+
+0.689
+
+ZafNoo
+
+0.566
+
+0.554
+
+0.550
+
+0.534
+
+0.563
+
+0.542
+
+0.531
+
+0.526
+
+0.537
+
+0.524
+
+0.504
+
+0.497
+
+6.3 
+Comparison with Other Correlation Plugins
+
+To better validate the effectiveness of CoRA, we compare it with LIFT 
+Zhao and Shen (
+2024
+)
+ and C-LoRA 
+Nie
+ et al.
+ (
+2024
+)
+. We select GPT4TS, UniTime and Timer as the backbone and set H to 96. As shown in Figure 
+
+4
+
+, since LIFT and C-LoRA are not specifically designed for TSFMs, the limited training samples in the few-shot setting lead to a degradation in their performance, negatively impacting the effectiveness of the TSFMs. In contrast, CoRA, designed specifically for TSFMs, learns multiple correlations from the TSFMs’ representations, allowing it to fully leverage their predictive capabilities. More comparisons with other fine-tuning setting are included in the Appendix 
+
+F.1
+
+.
+
+(a) 
+ETTm2
+
+(b) 
+Weather
+
+(c) 
+Electricity
+
+Figure 4: 
+Correlation Plugins comparison in 5% few-shot fine-tuning setting.
+
+6.4 
+Ablation Studies
+
+To investigate the effectiveness of CoRA, we conduct comprehensive experiments. In our work, the DCorr Estimation (DCE) is used to learn DCorr and generate the labels required for H-PCorr Contrastive Learning (HPCL), while HPCL utilizes these labels to guide the projectors in the Heterogeneous Division (HD) module. Therefore, they cannot operate independently. We utilize naive implementations in place of the original modules within certain variants.
+
+Table 2: 
+The MSE results of various variants.
+
+Dataset
+
+ETTm2
+
+Electricity
+
+ 
+
+DCorr
+
+Estimation
+
+ 
+
+HCorr
+
+Dvision
+
+ 
+
+H-PCorr
+
+Contrastive Learning
+
+GPT4TS
+
+UniTime
+
+Timer
+
+GPT4TS
+
+UniTime
+
+Timer
+
+1
+
+✗
+
+✗
+
+✗
+
+0.279
+
+0.292
+
+0.262
+
+0.208
+
+0.201
+
+0.241
+
+2
+
+✓
+
+0.277
+
+0.287
+
+0.261
+
+0.206
+
+0.199
+
+0.239
+
+3
+
+✓
+
+✓
+
+0.274
+
+0.285
+
+0.260
+
+0.204
+
+0.197
+
+0.239
+
+4
+
+✓
+
+✓
+
+0.273
+
+0.283
+
+0.260
+
+0.205
+
+0.198
+
+0.238
+
+5
+
+✓
+
+✓
+
+✓
+
+0.269
+
+0.281
+
+0.257
+
+0.201
+
+0.195
+
+0.236
+
+•
+ 
+
+✗
+ denotes a module removed, 
+✓
+ denotes a module added,  
+
+ denotes replace a module with a naive implementation.
+
+Specifically, we replace the DCE module with a series-level Pearson correlation coefficient, which cannot model DCorr, and the HD module with a single-branch projection layer, which is unable to capture PCorr.
+The comparison between Row 1-2 demonstrates the effectiveness of HPCL; however, its performance is limited due to its inability to capture multiple types of correlations. In Rows 2-4, the addition of either the DCE or HD module to HPCL further enhances performance, which confirms the efficacy of both modules. In Row 5, the combination of all three modules achieves the best performance.
+
+6.5 
+Model Analysis
+
+Efficiency Analysis
+
+Our proposed CoRA, as a lightweight plugin for TSFMs, shows strong efficiency, particularly during the inference phase. Figure 
+
+5
+
+ shows a comparative analysis of the efficiency of TSFMs with and without the application of CoRA. We selected three datasets in ascending order of the number of channels: ETTm2 (
+
+N
+
+=
+
+7
+
+N=7
+
+), Weather (
+
+N
+
+=
+
+21
+
+N=21
+
+), and Electricity (
+
+N
+
+=
+
+321
+
+N=321
+
+). For the experiments, both the look-back window 
+
+L
+
+L
+
+ and the forecasting horizon 
+
+H
+
+H
+
+ were set to 96. Train time and Inference time refer to the duration of a single training epoch and the total time required to process all samples during inference, respectively.
+The results show that, compared to the backbone itself, the use of CoRA does not introduce significant additional time or parameter numbers. Moreover, as the number of channels (
+
+N
+
+N
+
+) increases from 7, 21, to 321, CoRA maintains its efficiency without noticeable degradation compared to the backbone, particularly during inference.
+
+(a) 
+ETTm2 (
+
+N
+
+N
+
+=7)
+
+(b) 
+Weather (
+
+N
+
+N
+
+=21)
+
+(c) 
+Electricity (
+
+N
+
+N
+
+=321)
+
+Figure 5: 
+Efficiency Analysis of TSFMs with and without the application of CoRA. 
+
+Table 3: 
+MSE results for different data percentage.
+
+Dataset
+
+ETTm2
+
+Weather
+
+Data
+
+3%
+
+5%
+
+10%
+
+20%
+
+3%
+
+5%
+
+10%
+
+20%
+
+TTM
+
+ 
+
+0.263
+
+±
+
+.005
+
+\pm.005
+
+ 
+
+0.259
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.256
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.250
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.237
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.226
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.224
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.216
+
+±
+
+.001
+
+\pm.001
+
++ CoRA
+
+ 
+
+0.261
+
+±
+
+.004
+
+\pm.004
+
+ 
+
+0.254
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.248
+
+±
+
+.001
+
+\pm.001
+
+ 
+
+0.245
+
+±
+
+.001
+
+\pm.001
+
+ 
+
+0.234
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.224
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.212
+
+±
+
+.001
+
+\pm.001
+
+ 
+
+0.210
+
+±
+
+.001
+
+\pm.001
+
+CALF
+
+ 
+
+0.285
+
+±
+
+.005
+
+\pm.005
+
+ 
+
+0.272
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.268
+
+±
+
+.004
+
+\pm.004
+
+ 
+
+0.261
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.251
+
+±
+
+.004
+
+\pm.004
+
+ 
+
+0.238
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.230
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.224
+
+±
+
+.002
+
+\pm.002
+
++ CoRA
+
+ 
+
+0.283
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.264
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.260
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.254
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.248
+
+±
+
+.003
+
+\pm.003
+
+ 
+
+0.231
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.223
+
+±
+
+.002
+
+\pm.002
+
+ 
+
+0.219
+
+±
+
+.002
+
+\pm.002
+
+Data Analysis
+ 
+
+While the previous results focused on the 5% fine-tuning setting, we expand the analysis to provide a more comprehensive view and to explicitly explore the impact of fine-tuning data volume on performance. Specifically, we fine-tune the TTM and CALF backbones on the ETTm2 and Weather datasets, using 3%, 5%, 10%, and 20% of the available training data.
+The MSE results are summarized in the Table 
+
+3
+
+. As the results indicate, CoRA still yields a modest performance improvement even in a low-data regime using only 3% of the data.
+
+Sensitivity Analysis and Visualization
+ The Data Sensitivity of CoRA in different few-shot setting are presented in Appendix 
+
+F.1
+
+. The Prarmeter Sensitivity analyses for the polynomial’s degree 
+
+K
+
+K
+
+, the decomposition size 
+
+M
+
+M
+
+, and the number of projection layers 
+
+l
+
+1
+
+,
+
+l
+
+2
+
+l_{1},l_{2}
+
+ are presented in Appendix 
+
+F.2
+
+. The Visualization of heterogeneous spaces are presented in Appendix 
+
+F.3
+
+.
+
+7 
+Conclusion
+
+In this paper, we propose a lightweight Correlation-aware Adapter (CoRA) that enhances the predictive performance of Time Series Foundation Models (TSFMs) by considering the mentioned three types of correlation relationships.
+We combine Time-Varying and Time-Invariant Composition with Learnable Time-aware Polynomials to enable lightweight modelling of dynamic correlations exhibiting regular patterns. For Heterogeneous Correlation and Partial Correlation, we design Heterogeneous-Partial Contrastive Learning. This approach decouples Heterogeneous Correlation while simultaneously achieving adaptive Partial Correlation learning among channels.
+Comprehensive experiments on real-world datasets demonstrate that CoRA can improve the forecast performance of TSFMs.
+
+Acknowledgements
+
+This work was partially supported by the National Natural Science Foundation of China (No. 62372179, No. 62472174) and the Fundamental Research Funds for the Central Universities. Chenjuan Guo is the corresponding author of the work.
+
+Ethics statement
+
+Our work exclusively uses publicly available benchmark datasets that contain no personally identifiable information. The proposed adapter for Time Series Foundation Models in Multivariate Time Series Forecasting is designed for beneficial applications in system reliability and safety monitoring. No human subjects were involved in this research.
+
+Reproducibility statement
+
+The performance of CoRA and the datasets used in our work are real, and all experimental results can be reproduced. We have released our model code at:
+
+https://github.com/decisionintelligence/CoRA
+.
+
+References
+
+A. F. Ansari, L. Stella, C. Turkmen, X. Zhang, P. Mercado, H. Shen, O. Shchur, S. S. Rangapuram, S. Pineda Arango, S. Kapoor, J. Zschiegner, D. C. Maddix, M. W. Mahoney, K. Torkkola, A. Gordon Wilson, M. Bohlke-Schneider, and Y. Wang (2024)
+
+Chronos: learning the language of time series
+.
+
+Transactions on Machine Learning Research
+.
+
+External Links: 
+
+ISSN 2835-8856
+
+Cited by: 
+
+§1
+
+.
+
+W. Cai, Y. Liang, X. Liu, J. Feng, and Y. Wu (2024)
+
+MSGNet: learning multi-scale inter-series correlations for multivariate time series forecasting
+.
+
+In 
+AAAI
+,
+
+ pp. 11141–11149
+.
+
+Cited by: 
+
+§1
+
+,
+
+§2.2
+
+.
+
+J. Chen, J. E. Lenssen, A. Feng, W. Hu, M. Fey, L. Tassiulas, J. Leskovec, and R. Ying (2024)
+
+From similarity to superiority: channel clustering for time series forecasting
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§2.2
+
+,
+
+§4.3
+
+.
+
+L. Chen, D. Chen, Z. Shang, B. Wu, C. Zheng, B. Wen, and W. Zhang (2023)
+
+Multi-scale adaptive graph neural network for multivariate time series forecasting
+.
+
+IEEE Transactions on Knowledge and Data Engineering
+ 
+35
+ (
+10
+), 
+ pp. 10748–10761
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+F. Cheng, H. Liu, and X. Lv (2026)
+
+MetaGNSDformer: meta-learning enhanced gated non-stationary informer with frequency-aware attention for point-interval remaining useful life prediction of lithium-ion batteries
+.
+
+Advanced Engineering Informatics
+ 
+69
+, 
+ pp. 103798
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Cheng, P. Chen, C. Guo, K. Zhao, Q. Wen, B. Yang, and C. S. Jensen (2023)
+
+Weakly guided adaptation for robust time series forecasting
+.
+
+In 
+Proceedings of the VLDB Endowment
+,
+
+Vol. 
+17
+, 
+ pp. 766–779
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+R. Cirstea, T. Kieu, C. Guo, B. Yang, and S. J. Pan (2021)
+
+EnhanceNet: plugin neural networks for enhancing correlated time series forecasting
+.
+
+In 
+ICDE
+,
+
+ pp. 1739–1750
+.
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§2.2
+
+,
+
+§4.1.1
+
+,
+
+§4.1
+
+,
+
+§5.1
+
+.
+
+R. Cirstea, B. Yang, C. Guo, T. Kieu, and S. Pan (2022)
+
+Towards spatio-temporal aware traffic time series forecasting
+.
+
+In 
+ICDE
+,
+
+ pp. 2900–2913
+.
+
+Cited by: 
+
+§2.2
+
+.
+
+A. Das, W. Kong, R. Sen, and Y. Zhou (2024)
+
+A decoder-only foundation model for time-series forecasting
+.
+
+In 
+ICML
+,
+
+Cited by: 
+
+§2.1
+
+.
+
+V. Ekambaram, A. Jati, P. Dayama, S. Mukherjee, N. Nguyen, W. M. Gifford, C. Reddy, and J. Kalagnanam (2024a)
+
+Tiny time mixers: Fast pre-trained models for enhanced zero/few-shot forecasting of multivariate time series
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§1
+
+,
+
+§2.2
+
+.
+
+V. Ekambaram, A. Jati, N. H. Nguyen, P. Dayama, C. Reddy, W. M. Gifford, and J. Kalagnanam (2024b)
+
+TTMs: fast multi-level tiny time mixers for improved zero-shot and few-shot forecasting of multivariate time series
+.
+
+arXiv preprint arXiv:2401.03955
+.
+
+Cited by: 
+
+§D.2
+
+,
+
+Table 5
+
+,
+
+§1
+
+,
+
+§1
+
+,
+
+§2.1
+
+.
+
+V. Ekambaram, A. Jati, N. Nguyen, P. Sinthong, and J. Kalagnanam (2023)
+
+TSMixer: lightweight mlp-mixer model for multivariate time series forecasting
+.
+
+In 
+SIGKDD
+,
+
+Cited by: 
+
+§1
+
+,
+
+§2.2
+
+.
+
+S. Gao, T. Koker, O. Queen, T. Hartvigsen, T. Tsiligkaridis, and M. Zitnik (2024)
+
+UniTS: A Unified Multi-Task Time Series Model
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§1
+
+,
+
+§2.1
+
+.
+
+M. Goswami, K. Szafer, A. Choudhry, Y. Cai, S. Li, and A. Dubrawski (2024)
+
+MOMENT: A family of open time-series foundation models
+.
+
+In 
+ICML
+,
+
+Cited by: 
+
+§D.2
+
+,
+
+Table 5
+
+,
+
+§1
+
+,
+
+§1
+
+,
+
+§2.1
+
+.
+
+J. Hu, L. Shen, and G. Sun (2018)
+
+Squeeze-and-excitation networks
+.
+
+In 
+CVPR
+,
+
+ pp. 7132–7141
+.
+
+Cited by: 
+
+§4.2
+
+.
+
+Q. Huang, L. Shen, R. Zhang, S. Ding, B. Wang, Z. Zhou, and Y. Wang (2023)
+
+CrossGNN: confronting noisy multivariate time series via cross interaction refinement
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+.
+
+M. Jiang, P. Zeng, K. Wang, H. Liu, W. Chen, and H. Liu (2023)
+
+FECAM: frequency enhanced channel attention mechanism for time series forecasting
+.
+
+Advanced Engineering Informatics
+ 
+58
+, 
+ pp. 102158
+.
+
+Cited by: 
+
+§1
+
+.
+
+M. Jin, S. Wang, L. Ma, Z. Chu, J. Y. Zhang, X. Shi, P. Chen, Y. Liang, Y. Li, S. Pan, and Q. Wen (2024)
+
+Time-LLM: time series forecasting by reprogramming large language models
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§2.1
+
+.
+
+M. Kowsher, M. S. I. Sobuj, N. J. Prottasha, E. A. Alanis, O. Garibay, and N. Yousefi (2025)
+
+Llm-mixer: multiscale mixing in llms for time series forecasting
+.
+
+In 
+Proceedings of the 4th Table Representation Learning Workshop
+,
+
+ pp. 156–165
+.
+
+Cited by: 
+
+§2.1
+
+.
+
+G. Lai, W. Chang, Y. Yang, and H. Liu (2018)
+
+Modeling long-and short-term temporal patterns with deep neural networks
+.
+
+In 
+SIGIR
+,
+
+ pp. 95–104
+.
+
+Cited by: 
+
+§D.1
+
+.
+
+Z. Li, X. Qiu, P. Chen, Y. Wang, H. Cheng, Y. Shu, J. Hu, C. Guo, A. Zhou, Q. Wen, 
+et al.
+ (2025)
+
+TSFM-bench: a comprehensive and unified benchmark of foundation models for time series forecasting
+.
+
+In 
+SIGKDD
+,
+
+Cited by: 
+
+§D.3
+
+,
+
+§6.1
+
+.
+
+Z. Li, X. Qiu, Y. Zhu, X. Wu, J. Hu, C. Guo, and B. Yang (2026)
+
+GCGNet: graph-consistent generative network for time series forecasting with exogenous variables
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+P. Liu, H. Guo, T. Dai, N. Li, J. Bao, X. Ren, Y. Jiang, and S. Xia (2025)
+
+CALF: aligning llms for time series forecasting via cross-modal fine-tuning
+.
+
+In 
+AAAI
+,
+
+Cited by: 
+
+§D.2
+
+,
+
+Table 5
+
+,
+
+§2.1
+
+.
+
+Q. Liu, Y. Fang, P. Jiang, and G. Li (2024a)
+
+DGCformer: Deep Graph Clustering Transformer for Multivariate Time Series Forecasting
+.
+
+arXiv preprint arXiv:2405.08440
+.
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+.
+
+X. Liu, J. Hu, Y. Li, S. Diao, Y. Liang, B. Hooi, and R. Zimmermann (2024b)
+
+UniTime: A language-empowered unified model for cross-domain time series forecasting
+.
+
+In 
+WWW
+,
+
+Cited by: 
+
+§D.2
+
+,
+
+Table 5
+
+,
+
+§1
+
+,
+
+§1
+
+,
+
+§2.1
+
+.
+
+X. Liu, X. Qiu, H. Cheng, X. Wu, C. Guo, B. Yang, and J. Hu (2026a)
+
+ASTGI: adaptive spatio-temporal graph interactions for irregular multivariate time series forecasting
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§D.2
+
+,
+
+§1
+
+.
+
+X. Liu, X. Qiu, X. Wu, Z. Li, C. Guo, J. Hu, and B. Yang (2026b)
+
+Rethinking irregular time series forecasting: a simple yet effective baseline
+.
+
+In 
+AAAI
+,
+
+Cited by: 
+
+§1
+
+.
+
+Y. Liu, Q. Liu, J. Zhang, H. Feng, Z. Wang, Z. Zhou, and W. Chen (2022)
+
+Multivariate time-series forecasting with temporal polynomial graph neural networks
+.
+
+NeurIPS
+ 
+35
+, 
+ pp. 19414–19426
+.
+
+Cited by: 
+
+§4.1
+
+.
+
+Y. Liu, T. Hu, H. Zhang, H. Wu, S. Wang, L. Ma, and M. Long (2024c)
+
+iTransformer: inverted transformers are effective for time series forecasting
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§2.2
+
+.
+
+Y. Liu, G. Qin, X. Huang, J. Wang, and M. Long (2024d)
+
+AutoTimes: autoregressive time series forecasters via large language models
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§1
+
+.
+
+Y. Liu, H. Zhang, C. Li, X. Huang, J. Wang, and M. Long (2024e)
+
+Timer: generative pre-trained transformers are large time series models
+.
+
+In 
+ICML
+,
+
+ pp. 32369–32399
+.
+
+Cited by: 
+
+§D.2
+
+,
+
+Table 5
+
+,
+
+§1
+
+,
+
+§1
+
+,
+
+§2.1
+
+.
+
+Y. Ma, B. Yang, and C. S. Jensen (2014)
+
+Enabling time-dependent uncertain eco-weights for road networks
+.
+
+In 
+Proceedings of Workshop on Managing and Mining Enriched Geo-Spatial Data
+,
+
+ pp. 1–6
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Ma, K. Feng, Z. Hu, X. Wang, Y. Wang, M. Zheng, X. He, C. Zhu, H. Liu, Y. He, 
+et al.
+ (2025a)
+
+Controllable video generation: a survey
+.
+
+arXiv preprint arXiv:2507.16869
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Ma, Y. He, X. Cun, X. Wang, S. Chen, X. Li, and Q. Chen (2024a)
+
+Follow your pose: pose-guided text-to-video generation using pose-free videos
+.
+
+In 
+Proceedings of the AAAI Conference on Artificial Intelligence
+,
+
+Vol. 
+38
+, 
+ pp. 4117–4125
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Ma, Y. He, H. Wang, A. Wang, L. Shen, C. Qi, J. Ying, C. Cai, Z. Li, H. Shum, 
+et al.
+ (2025b)
+
+Follow-your-click: open-domain regional image animation via motion prompts
+.
+
+In 
+Proceedings of the AAAI Conference on Artificial Intelligence
+,
+
+Vol. 
+39
+, 
+ pp. 6018–6026
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Ma, H. Liu, H. Wang, H. Pan, Y. He, J. Yuan, A. Zeng, C. Cai, H. Shum, W. Liu, 
+et al.
+ (2024b)
+
+Follow-your-emoji: fine-controllable and expressive freestyle portrait animation
+.
+
+In 
+SIGGRAPH Asia 2024 Conference Papers
+,
+
+ pp. 1–12
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Ma, Z. Yan, H. Liu, H. Wang, H. Pan, Y. He, J. Yuan, A. Zeng, C. Cai, H. Shum, 
+et al.
+ (2025c)
+
+Follow-your-emoji-faster: towards efficient, fine-controllable, and expressive freestyle portrait animation
+.
+
+arXiv preprint arXiv:2509.16630
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+T. Nie, Y. Mei, G. Qin, J. Sun, and W. Ma (2024)
+
+Channel-aware low-rank adaptation in time series forecasting
+.
+
+In 
+CIKM
+,
+
+ pp. 3959–3963
+.
+
+Cited by: 
+
+§F.1
+
+,
+
+§1
+
+,
+
+§6.3
+
+.
+
+Z. Pan, Y. Jiang, S. Garg, A. Schneider, Y. Nevmyvaka, and D. Song (2024)
+
+S
+
+2
+
+S^{2}
+
+IP-LLM: semantic space informed prompt learning with llm for time series forecasting
+.
+
+In 
+ICML
+,
+
+Cited by: 
+
+§2.1
+
+.
+
+R. Poyatos, V. Granda, V. Flo, M. A. Adams, B. Adorján, D. Aguadé, M. P. Aidar, S. Allen, M. S. Alvarado-Barrientos, K. J. Anderson-Teixeira, 
+et al.
+ (2020)
+
+Global transpiration data from sap flow measurements: the sapfluxnet database
+.
+
+Earth System Science Data Discussions
+ 
+2020
+, 
+ pp. 1–57
+.
+
+Cited by: 
+
+§D.1
+
+.
+
+X. Qiu, H. Cheng, X. Wu, J. Hu, C. Guo, and B. Yang (2025a)
+
+A comprehensive survey of deep learning for multivariate time series forecasting: a channel strategy perspective
+.
+
+External Links: 
+
+2502.10721
+
+Cited by: 
+
+§2.2
+
+.
+
+X. Qiu, J. Hu, L. Zhou, X. Wu, J. Du, B. Zhang, C. Guo, A. Zhou, C. S. Jensen, Z. Sheng, and B. Yang (2024)
+
+TFB: towards comprehensive and fair benchmarking of time series forecasting methods
+.
+
+Proc. VLDB Endow.
+ 
+17
+ (
+9
+), 
+ pp. 2363–2377
+.
+
+Cited by: 
+
+§D.3
+
+.
+
+X. Qiu, Z. Li, W. Qiu, S. Hu, L. Zhou, X. Wu, Z. Li, C. Guo, A. Zhou, Z. Sheng, J. Hu, C. S. Jensen, and B. Yang (2025b)
+
+TAB: unified benchmarking of time series anomaly detection methods
+.
+
+In 
+Proc. VLDB Endow.
+,
+
+ pp. 2775–2789
+.
+
+Cited by: 
+
+§1
+
+.
+
+X. Qiu, X. Wu, H. Cheng, X. Liu, C. Guo, J. Hu, and B. Yang (2025c)
+
+DBLoss: decomposition-based loss function for time series forecasting
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§1
+
+.
+
+X. Qiu, X. Wu, Y. Lin, C. Guo, J. Hu, and B. Yang (2025d)
+
+DUET: dual clustering enhanced multivariate time series forecasting
+.
+
+In 
+SIGKDD
+,
+
+ pp. 1185–1196
+.
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§4.3
+
+.
+
+X. Qiu, Y. Zhu, Z. Li, H. Cheng, X. Wu, C. Guo, B. Yang, and J. Hu (2025e)
+
+DAG: a dual causal network for time series forecasting with exogenous variables
+.
+
+arXiv preprint arXiv:2509.14933
+.
+
+Cited by: 
+
+§1
+
+.
+
+C. Shang, J. Chen, and J. Bi (2021)
+
+Discrete graph structure learning for forecasting multiple time series
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§2.2
+
+.
+
+Z. Shang, L. Chen, B. Wu, and D. Cui (2024a)
+
+Ada-MSHyper: adaptive multi-scale hypergraph transformer for time series forecasting
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§2.2
+
+,
+
+§4.1.1
+
+,
+
+§4.1.2
+
+.
+
+Z. Shang, L. Chen, B. Wu, and D. Cui (2024b)
+
+Ada-MSHyper: Adaptive multi-scale hypergraph transformer for time series forecasting
+.
+
+Advances in Neural Information Processing Systems
+ 
+37
+, 
+ pp. 33310–33337
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+Z. Shang, D. Cui, B. Wu, and L. Chen (2026)
+
+Multi-scale hypergraph meets LLMs: Aligning large language models for time series analysis
+.
+
+In 
+Proceedings of the International Conference on Learning Representations
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+W. Shao, Z. Fang, L. Chen, and Y. Gao (2025)
+
+Towards trajectory anomaly detection: a fine-grained and noise-resilient framework
+.
+
+In 
+SIGKDD
+,
+
+ pp. 2490–2501
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+X. Shi, S. Wang, Y. Nie, D. Li, Z. Ye, Q. Wen, and M. Jin (2025)
+
+Time-MoE: billion-scale time series foundation models with mixture of experts
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§1
+
+.
+
+J. Tian, Y. Ding, R. Xu, H. Miao, C. Guo, and B. Yang (2026)
+
+ARROW: an adaptive rollout and routing method for global weather forecasting
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+Trindade,Artur (2015)
+
+ElectricityLoadDiagrams20112014
+.
+
+Note: 
+UCI Machine Learning RepositoryDOI: https://doi.org/10.24432/C58C86
+
+Cited by: 
+
+§D.1
+
+.
+
+H. Wang, H. Li, X. Chen, M. Gong, Z. Chen, 
+et al.
+ (2025a)
+
+Optimal transport for time series imputation
+.
+
+In 
+The Thirteenth International Conference on Learning Representations
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+H. Wang, L. Pan, Y. Shen, Z. Chen, D. Yang, Y. Yang, S. Zhang, X. Liu, H. Li, and D. Tao (2025b)
+
+FreDF: learning to forecast in the frequency domain
+.
+
+In 
+The Thirteenth International Conference on Learning Representations
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+H. Wang, L. Pan, Z. Chen, X. Chen, Q. Dai, L. Wang, H. Li, and Z. Lin (2025c)
+
+Time-o1: time-series forecasting needs transformed label alignment
+.
+
+Advances in Neural Information Processing Systems
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+H. Wang, L. Pan, Y. Lu, Z. Chen, T. Liu, S. He, Z. Chu, Q. Wen, H. Li, and Z. Lin (2026a)
+
+Quadratic direct forecast for training multi-step time-series forecast models
+.
+
+In 
+ICLR
+,
+
+ pp. 1–9
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+H. Wang, L. Pan, Y. Lu, Z. Chu, X. Li, S. He, Z. Chen, H. Li, Q. Wen, and Z. Lin (2026b)
+
+DistDF: time-series forecasting needs joint-distribution wasserstein alignment
+.
+
+In 
+ICLR
+,
+
+ pp. 1–9
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+H. Wang, Z. Wang, Y. Niu, Z. Liu, H. Li, Y. Liao, Y. Huang, and X. Liu (2023)
+
+An accurate and interpretable framework for trustworthy process monitoring
+.
+
+IEEE Transactions on Artificial Intelligence
+ 
+5
+ (
+5
+), 
+ pp. 2241–2252
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+S. Wang, P. Chen, Y. Wang, W. Qiu, Y. Shu, C. Guo, and B. Yang (2026c)
+
+Unlocking the value of text: event-driven reasoning and multi-level alignment for time series forecasting
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+Y. Wang, Y. Qiu, P. Chen, Y. Shu, Z. Rao, L. Pan, B. Yang, and C. Guo (2025d)
+
+LightGTS: a lightweight general time series forecasting model
+.
+
+In 
+International Conference on Machine Learning.
+,
+
+Cited by: 
+
+§1
+
+.
+
+Y. Wang, Y. Qiu, P. Chen, K. Zhao, Y. Shu, Z. Rao, L. Pan, B. Yang, and C. Guo (2024a)
+
+ROSE: register assisted general time series forecasting with decomposed frequency learning
+.
+
+CoRR
+ 
+abs/2405.17478
+.
+
+Cited by: 
+
+§2.1
+
+.
+
+Y. Wang, Y. Qiu, P. Chen, K. Zhao, Y. Shu, Z. Rao, L. Pan, B. Yang, and C. Guo (2025e)
+
+Towards a general time series forecasting model with unified representation and adaptive transfer
+.
+
+In 
+International Conference on Machine Learning.
+,
+
+Cited by: 
+
+§1
+
+.
+
+Y. Wang, H. Wu, J. Dong, Y. Liu, M. Long, and J. Wang (2024b)
+
+Deep time series models: a comprehensive survey and benchmark
+.
+
+arXiv preprint arXiv:2407.13278
+.
+
+Cited by: 
+
+§1
+
+.
+
+G. Woo, C. Liu, A. Kumar, C. Xiong, S. Savarese, and D. Sahoo (2024)
+
+Unified training of universal time series forecasting transformers
+.
+
+In 
+ICML
+,
+
+Cited by: 
+
+§1
+
+,
+
+§2.1
+
+.
+
+H. Wu, J. Xu, J. Wang, and M. Long (2021)
+
+Autoformer: decomposition transformers with Auto-Correlation for long-term series forecasting
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§D.1
+
+.
+
+X. Wu, J. Jin, W. Qiu, P. Chen, Y. Shu, B. Yang, and C. Guo (2026)
+
+Aurora: towards universal generative multimodal time series forecasting
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+X. Wu, X. Qiu, H. Cheng, Z. Li, J. Hu, C. Guo, and B. Yang (2025a)
+
+Enhancing time series forecasting through selective representation spaces: a patch perspective
+.
+
+In 
+NeurIPS
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+X. Wu, X. Qiu, H. Gao, J. Hu, B. Yang, and C. Guo (2025b)
+
+K
+2
+VAE: a koopman-kalman enhanced variational autoencoder for probabilistic time series forecasting
+.
+
+In 
+ICML
+,
+
+Cited by: 
+
+§D.2
+
+.
+
+X. Wu, X. Qiu, Z. Li, Y. Wang, J. Hu, C. Guo, H. Xiong, and B. Yang (2025c)
+
+CATCH: channel-aware multivariate time series anomaly detection via frequency patching
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§1
+
+.
+
+Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and C. Zhang (2020)
+
+Connecting the dots: multivariate time series forecasting with graph neural networks
+.
+
+In 
+SIGKDD
+,
+
+ pp. 753–763
+.
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§2.2
+
+,
+
+§4.1.2
+
+.
+
+Z. Wu, S. Pan, G. Long, J. Jiang, and C. Zhang (2019)
+
+Graph wavenet for deep spatial-temporal graph modeling
+.
+
+In 
+IJCAI
+, 
+S. Kraus (Ed.)
+,
+
+Cited by: 
+
+§5.1
+
+.
+
+S. B. Yang, J. Hu, C. Guo, B. Yang, and C. S. Jensen (2023)
+
+Lightpath: lightweight and scalable path representation learning
+.
+
+In 
+SIGKDD
+,
+
+ pp. 2999–3010
+.
+
+Cited by: 
+
+§4.3
+
+.
+
+C. Yu, F. Wang, Z. Shao, T. Qian, Z. Zhang, W. Wei, Z. An, Q. Wang, and Y. Xu (2025a)
+
+GinAR+: a robust end-to-end framework for multivariate time series forecasting with missing values
+.
+
+IEEE Transactions on Knowledge and Data Engineering
+ 
+37
+ (
+8
+), 
+ pp. 4635–4648
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+C. Yu, F. Wang, C. Yang, Z. Shao, T. Sun, T. Qian, W. Wei, Z. An, and Y. Xu (2025b)
+
+Merlin: multi-view representation learning for robust multivariate time series forecasting with unfixed missing rates
+.
+
+In 
+Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery and Data Mining V. 2
+,
+
+ pp. 3633–3644
+.
+
+Cited by: 
+
+§D.2
+
+.
+
+S. Zhang, B. Guo, A. Dong, J. He, Z. Xu, and S. X. Chen (2017)
+
+Cautionary tales on air-quality improvement in beijing
+.
+
+Proceedings of the Royal Society A: Mathematical, Physical and Engineering Sciences
+ 
+473
+ (
+2205
+), 
+ pp. 20170457
+.
+
+Cited by: 
+
+§D.1
+
+.
+
+Y. Zhang and J. Yan (2022)
+
+Crossformer: transformer utilizing cross-dimension dependency for multivariate time series forecasting
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§2.2
+
+.
+
+K. Zhao, C. Guo, Y. Cheng, P. Han, M. Zhang, and B. Yang (2023)
+
+Multiple time series forecasting with dynamic graph modeling
+.
+
+Proc. VLDB Endow.
+ 
+17
+ (
+4
+), 
+ pp. 753–765
+.
+
+Cited by: 
+
+§1
+
+,
+
+§1
+
+,
+
+§4.1.1
+
+.
+
+L. Zhao and Y. Shen (2024)
+
+Rethinking channel dependence for multivariate time series forecasting: learning from leading indicators
+.
+
+In 
+ICLR
+,
+
+Cited by: 
+
+§F.1
+
+,
+
+§2.2
+
+,
+
+§6.3
+
+.
+
+H. Zhou, S. Zhang, J. Peng, S. Zhang, J. Li, H. Xiong, and W. Zhang (2021)
+
+Informer: beyond efficient transformer for long sequence time-series forecasting
+.
+
+In 
+AAAI
+,
+
+Vol. 
+35
+, 
+ pp. 11106–11115
+.
+
+Cited by: 
+
+§D.1
+
+.
+
+T. Zhou, P. Niu, L. Sun, R. Jin, 
+et al.
+ (2023)
+
+One fits all: power general time series analysis by pretrained lm
+.
+
+NeurIPS
+.
+
+Cited by: 
+
+§D.2
+
+,
+
+Table 5
+
+,
+
+§1
+
+,
+
+§2.1
+
+.
+
+Appendix A 
+Definitions of the Three Correlations
+
+Definition 1
+ (
+Correlation Martix
+)
+Given a multivariate time series 
+
+X
+
+∈
+
+ℝ
+
+N
+
+×
+
+L
+
+X\in\mathbb{R}^{N\times L}
+
+, where 
+
+N
+
+N
+
+ represents the number of channels and 
+
+L
+
+L
+
+ the temporal length, the series is partitioned into a set of 
+
+K
+
+=
+
+⌊
+
+L
+
+/
+
+T
+
+⌋
+
+K=\lfloor L/T\rfloor
+
+ non-overlapping segments using a window of length 
+
+T
+
+T
+
+. For the 
+
+k
+
+k
+
+-th segment, we define the channel-wise correlation matrix as 
+
+C
+
+(
+
+k
+
+)
+
+∈
+
+ℝ
+
+N
+
+×
+
+N
+
+C^{(k)}\in\mathbb{R}^{N\times N}
+
+, where 
+
+k
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+k\in[1,K]
+
+. The element at the i-th row and j-th column of this matrix is denoted by 
+
+C
+
+i
+
+​
+
+j
+
+(
+
+k
+
+)
+
+C^{(k)}_{ij}
+
+ which represents the correlation between the i-th channel and the j-th channel.
+
+Definition 2
+ (
+Dynamic Correlation
+)
+The 
+Dynamic Correlation
+ refers to the case where the correlation martix 
+
+C
+
+(
+
+k
+
+)
+
+​
+
+(
+
+k
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+)
+
+C^{(k)}(k\in[1,K])
+
+ is not constant over the segments index 
+
+k
+
+k
+
+. Formally, this means there exist at least two distinct segment indices 
+
+m
+
+,
+
+n
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+m,n\in[1,K]
+
+ with 
+
+m
+
+≠
+
+n
+
+m\neq n
+
+, such that their corresponding correlation matrices are unequal: 
+
+C
+
+(
+
+m
+
+)
+
+≠
+
+C
+
+(
+
+n
+
+)
+
+C^{(m)}\neq C^{(n)}
+
+.
+
+Definition 3
+ (
+Heterogeneous Correlation
+)
+The 
+Heterogeneous Correlation
+ refers to the case where there exists at least one temporal segment 
+
+k
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+k\in[1,K]
+
+ in which some channels exhibit both positive and negative correlations with other channels. Formally, this means that for at least one correlation matrix 
+
+C
+
+(
+
+k
+
+)
+
+​
+
+(
+
+k
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+)
+
+C^{(k)}(k\in[1,K])
+
+, there exist at least three distinct channel indices 
+
+a
+
+,
+
+b
+
+,
+
+c
+
+∈
+
+[
+
+1
+
+,
+
+N
+
+]
+
+a,b,c\in[1,N]
+
+, such that the corresponding correlation matrix elements 
+
+c
+
+a
+
+​
+
+b
+
+(
+
+k
+
+)
+
+c_{ab}^{(k)}
+
+ and 
+
+c
+
+a
+
+​
+
+c
+
+(
+
+k
+
+)
+
+c_{ac}^{(k)}
+
+ have opposite signs: 
+
+c
+
+a
+
+​
+
+b
+
+(
+
+k
+
+)
+
+⋅
+
+c
+
+a
+
+​
+
+c
+
+(
+
+k
+
+)
+
+&lt;
+
+0
+
+c_{ab}^{(k)}\cdot c_{ac}^{(k)}&lt;0
+
+.
+
+Definition 4
+ (
+Partial Correlation
+)
+The 
+Partial Correlation
+ refers to the case where, within at least one temporal segment 
+
+k
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+k\in[1,K]
+
+, there exists some pairs of channels with a non-significant relationship. Formally, given a predefined significance threshold 
+
+ϵ
+
+\epsilon
+
+, this means there exists at least one matrix 
+
+C
+
+(
+
+k
+
+)
+
+​
+
+(
+
+k
+
+∈
+
+[
+
+1
+
+,
+
+K
+
+]
+
+)
+
+C^{(k)}(k\in[1,K])
+
+ and at least one pair of distinct channel indices 
+
+a
+
+,
+
+b
+
+∈
+
+[
+
+1
+
+,
+
+N
+
+]
+
+a,b\in[1,N]
+
+, such that: 
+
+|
+
+c
+
+a
+
+​
+
+b
+
+(
+
+k
+
+)
+
+|
+
+&lt;
+
+ϵ
+
+|c_{ab}^{(k)}|&lt;\epsilon
+
+.
+
+Appendix B 
+Complexity Analyses
+
+B.1 
+Training Phase
+
+Dynamic Correlation Estimation
+ This module consits of Learnable Time-aware Polynomials (LTP) and Time-Varying and Time-Invariant (T-T) Composition. The LTP have a computational complexity of 
+
+𝒪
+
+​
+
+(
+
+P
+
+​
+
+K
+
+​
+
+N
+
+​
+
+M
+
++
+
+P
+
+​
+
+N
+
+​
+
+d
+
+2
+
+)
+
+\mathcal{O}(PKNM+PNd^{2})
+
+ due to the polynomial operations and the MLP used to generate 
+
+𝓒
+
+t
+
+\bm{\mathcal{C}}_{t}
+
+, and a space complexity of 
+
+𝒪
+
+​
+
+(
+
+K
+
+​
+
+d
+
++
+
+M
+
+​
+
+N
+
+)
+
+\mathcal{O}(Kd+MN)
+
+ because of the basis 
+
+𝒒
+
+\bm{q}
+
+ and the MLP used to generate 
+
+𝓒
+
+t
+
+\bm{\mathcal{C}}_{t}
+
+. Where 
+
+P
+
+P
+
+ is the number of patches, 
+
+N
+
+N
+
+ denotes the number of channels, 
+
+M
+
+M
+
+ is the second dimension of 
+
+𝑸
+
+t
+
+\bm{Q}_{t}
+
+ ,
+
+K
+
+K
+
+ is the degree of the polynomial and 
+
+d
+
+d
+
+ is the dimension of representations. The T-T Composition has a computational complexity of 
+
+𝒪
+
+​
+
+(
+
+l
+
+​
+
+N
+
+2
+
++
+
+N
+
+​
+
+M
+
+2
+
++
+
+M
+
+​
+
+N
+
+2
+
+)
+
+\mathcal{O}(lN^{2}+NM^{2}+MN^{2})
+
+ due to the calculation of the Pearson coefficient and the composition in Equation 
+
+5
+
+. Where 
+
+l
+
+l
+
+ denotes the patch size.
+
+Heterogeneous Division
+ This module has a computational complexity of 
+
+𝒪
+
+​
+
+(
+
+N
+
+​
+
+P
+
+2
+
+​
+
+d
+
+2
+
+)
+
+\mathcal{O}(NP^{2}d^{2})
+
+ and a space complexity of 
+
+𝒪
+
+​
+
+(
+
+P
+
+​
+
+d
+
+)
+
+\mathcal{O}(Pd)
+
+ due to the channel-aware projection.
+
+H-PCorr Contrastive Learning
+ The time complexity of calculating loss in Equation 
+
+11
+
+ is 
+
+𝒪
+
+​
+
+(
+
+P
+
+​
+
+d
+
+​
+
+N
+
+2
+
+)
+
+\mathcal{O}(PdN^{2})
+
+.
+
+Since 
+
+P
+
+P
+
+, 
+
+K
+
+K
+
+, 
+
+M
+
+M
+
+, and 
+
+l
+
+l
+
+ are much smaller than 
+
+N
+
+N
+
+ and 
+
+d
+
+d
+
+, they will not be considered as the primary components in the complexity analysis. So the total computational complexity is 
+
+𝒪
+
+​
+
+(
+
+d
+
+​
+
+N
+
+2
+
++
+
+N
+
+​
+
+d
+
+2
+
+)
+
+\mathcal{O}(dN^{2}+Nd^{2})
+
+ and the total space complexity is 
+
+𝒪
+
+​
+
+(
+
+d
+
++
+
+N
+
+)
+
+\mathcal{O}(d+N)
+
+. Most models cannot avoid having a computational complexity of 
+
+𝒪
+
+​
+
+(
+
+d
+
+2
+
+)
+
+\mathcal{O}(d^{2})
+
+ and a space complexity of 
+
+𝒪
+
+​
+
+(
+
+d
+
+)
+
+\mathcal{O}(d)
+
+. Therefore, if we focus only on the complexity with respect to (N) in our discussion, our model has a computational complexity of 
+
+𝒪
+
+​
+
+(
+
+N
+
+2
+
+)
+
+\mathcal{O}(N^{2})
+
+ and a space complexity of 
+
+𝒪
+
+​
+
+(
+
+N
+
+)
+
+\mathcal{O}(N)
+
+ during training.
+
+B.2 
+Inference Phase
+
+In inference Phase, CoRA only includes projectors in the Heterogeneous Division and Heterogeneous Fusion modules, based on the above discussion, our model has a computational complexity of 
+
+𝒪
+
+​
+
+(
+
+N
+
+)
+
+\mathcal{O}(N)
+
+ and a space complexity of 
+
+𝒪
+
+​
+
+(
+
+1
+
+)
+
+\mathcal{O}(1)
+
+ during inference.
+
+Appendix C 
+Theoretical Analyses
+
+C.1 
+The significance of Time-Varying and Time-Invariant Composition
+
+The channel correlation can be expressed by combining a long-term stable state with dynamic changes. We decompose the learnable correlation into two parts, 
+
+𝑸
+
+t
+
+\bm{Q}_{t}
+
+ and 
+
+𝑽
+
+\bm{V}
+
+, as shown in Figure 
+
+3
+
+, to fit the correlation relationship lightweightly.
+
+Theorem 1
+
+When the time series is locally stationary, the Time-Varying and Time-Invariant Decomposition allows 
+
+𝐐
+
+t
+
+​
+
+𝐕
+
+​
+
+𝐐
+
+t
+
+T
+
+\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}
+
+ to contain both time-varying and time-invariant information, like conventional additive decomposition.
+
+Specifically, 
+
+𝐐
+
+t
+
+​
+
+𝐕
+
+​
+
+𝐐
+
+t
+
+T
+
+\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}
+
+ can be expressed as the sum of a time-invariant matrix 
+
+𝐌
+
+i
+
+\bm{M}_{i}
+
+ and a time-varying matrix 
+
+𝐌
+
+v
+
+\bm{M}_{v}
+
+, as shown below:
+
+𝑸
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+t
+
+T
+
+=
+
+𝑴
+
+i
+
++
+
+𝑴
+
+v
+
+.
+
+\displaystyle\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}=\bm{M}_{i}+\bm{M}_{v}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(17)
+
+Proof.
+ Under the assumptions of locally stationary, 
+
+𝑸
+
+t
+
+\bm{Q}_{t}
+
+ can be expressed as 
+
+𝑸
+
+¯
+
+t
+
++
+
+𝑸
+
+~
+
+t
+
+\bar{\bm{Q}}_{t}+\tilde{\bm{Q}}_{t}
+
+, where 
+
+𝑸
+
+¯
+
+t
+
+\bar{\bm{Q}}_{t}
+
+ represents the mean value and 
+
+𝑸
+
+~
+
+t
+
+\tilde{\bm{Q}}_{t}
+
+represents the residual.
+Therefore,
+
+𝑴
+
+t
+
+c
+
+​
+
+o
+
+​
+
+r
+
+​
+
+r
+
+\bm{M}_{t}^{corr}
+
+can be expressed as:
+
+𝑸
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+t
+
+T
+
+=
+
+(
+
+𝑸
+
+¯
+
+t
+
++
+
+𝑸
+
+~
+
+t
+
+)
+
+​
+
+𝑽
+
+​
+
+(
+
+𝑸
+
+¯
+
+t
+
++
+
+𝑸
+
+~
+
+t
+
+)
+
+T
+
+=
+
+𝑸
+
+¯
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+¯
+
+t
+
+T
+
++
+
+𝑸
+
+¯
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+~
+
+t
+
+T
+
++
+
+𝑸
+
+~
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+¯
+
+t
+
+T
+
++
+
+𝑸
+
+~
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+~
+
+t
+
+T
+
+=
+
+(
+
+𝑸
+
+¯
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+¯
+
+t
+
+T
+
+)
+
++
+
+(
+
+𝑸
+
+¯
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+~
+
+t
+
+T
+
++
+
+𝑸
+
+~
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+¯
+
+t
+
+T
+
++
+
+𝑸
+
+~
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+~
+
+t
+
+T
+
+)
+
+=
+
+𝑴
+
+i
+
++
+
+𝑴
+
+v
+
+,
+
+\begin{split}\bm{Q}_{t}\bm{V}\bm{Q}_{t}^{T}&amp;=(\bar{\bm{Q}}_{t}+\tilde{\bm{Q}}_{t})\bm{V}(\bar{\bm{Q}}_{t}+\tilde{\bm{Q}}_{t})^{T}\\
+&amp;=\bar{\bm{Q}}_{t}\bm{V}\bar{\bm{Q}}_{t}^{T}+\bar{\bm{Q}}_{t}\bm{V}\tilde{\bm{Q}}_{t}^{T}+\tilde{\bm{Q}}_{t}\bm{V}\bar{\bm{Q}}_{t}^{T}+\tilde{\bm{Q}}_{t}\bm{V}\tilde{\bm{Q}}_{t}^{T}\\
+&amp;=(\bar{\bm{Q}}_{t}\bm{V}\bar{\bm{Q}}_{t}^{T})+(\bar{\bm{Q}}_{t}\bm{V}\tilde{\bm{Q}}_{t}^{T}+\tilde{\bm{Q}}_{t}\bm{V}\bar{\bm{Q}}_{t}^{T}+\tilde{\bm{Q}}_{t}\bm{V}\tilde{\bm{Q}}_{t}^{T})\\
+&amp;=\bm{M}_{i}+\bm{M}_{v}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}\end{split}
+
+(18)
+
+where 
+
+𝑴
+
+i
+
+=
+
+𝑸
+
+¯
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+¯
+
+t
+
+T
+
+\bm{M}_{i}=\bar{\bm{Q}}_{t}\bm{V}\bar{\bm{Q}}_{t}^{T}
+
+ has the same value at different times, and 
+
+𝑴
+
+v
+
+=
+
+𝑸
+
+¯
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+~
+
+t
+
+T
+
++
+
+𝑸
+
+~
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+¯
+
+t
+
+T
+
++
+
+𝑸
+
+~
+
+t
+
+​
+
+𝑽
+
+​
+
+𝑸
+
+~
+
+t
+
+T
+
+\bm{M}_{v}=\bar{\bm{Q}}_{t}\bm{V}\tilde{\bm{Q}}_{t}^{T}+\tilde{\bm{Q}}_{t}\bm{V}\bar{\bm{Q}}_{t}^{T}+\tilde{\bm{Q}}_{t}\bm{V}\tilde{\bm{Q}}_{t}^{T}
+
+ has different values at different times.
+
+C.2 
+The fitting ability of Time-aware Polynomials
+
+Since time series exhibit regular changes, such as trends and seasonality, the dynamic correlation changes also have a certain regularity. To this end, we propose Time-aware Polynomials to fit the changing correlations better.
+
+Theorem 2
+
+When the time series is locally stationary, we can approximate the underlying correlation matrix with a high-order polynomial.
+
+Specifically, assuming that the correlation is a smooth function to the basis 
+
+𝐪
+
+\bm{q}
+
+, the true correlation component 
+
+𝐐
+
+𝐭
+
+∗
+
+\bm{Q_{t}}^{*}
+
+ can be expressed as 
+
+ℱ
+
+​
+
+(
+
+𝐪
+
+)
+
+\mathcal{F}(\bm{q})
+
+. The fitting error of Time-aware Polynomials decreases as the highest degree 
+
+K
+
+K
+
+ of the polynomial increases. The error can be formalized as follows:
+
+|
+
+𝑸
+
+𝒕
+
+∗
+
+−
+
+𝑸
+
+𝒕
+
+|
+
+=
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+−
+
+|
+
+𝒒
+
+|
+
+,
+
+|
+
+𝒒
+
+|
+
+]
+
+.
+
+\displaystyle|\bm{Q_{t}}^{*}-\bm{Q_{t}}|=\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[-|\bm{q}|,|\bm{q}|]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(19)
+
+Proof.
+ Given the true correlation as 
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+\mathcal{F}(\bm{q})
+
+, Since 
+
+ℱ
+
+\mathcal{F}
+
+ is sufficiently smooth to the basis 
+
+𝒒
+
+\bm{q}
+
+, we can perform a Maclaurin expansion of 
+
+ℱ
+
+\mathcal{F}
+
+ around 
+0
+:
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+ℱ
+
+​
+
+(
+
+0
+
+)
+
++
+
+ℱ
+
+′
+
+​
+
+(
+
+0
+
+)
+
+​
+
+𝒒
+
++
+
+ℱ
+
+′′
+
+​
+
+(
+
+0
+
+)
+
+2
+
+!
+
+​
+
+𝒒
+
+2
+
++
+
+⋯
+
++
+
+ℱ
+
+(
+
+K
+
+)
+
+​
+
+(
+
+0
+
+)
+
+K
+
+!
+
+​
+
+𝒒
+
+K
+
++
+
+⋯
+
++
+
+ℱ
+
+(
+
+n
+
+)
+
+​
+
+(
+
+0
+
+)
+
+n
+
+!
+
+​
+
+𝒒
+
+n
+
++
+
+⋯
+
+.
+
+\displaystyle\mathcal{\mathcal{F}}(\bm{q})=\mathcal{F}(\textit{{0}})+\mathcal{F}^{\prime}(\textit{{0}})\bm{q}+\frac{\mathcal{F}^{\prime\prime}(\textit{{0}})}{2!}\bm{q}^{2}+\cdots+\frac{\mathcal{F}^{(K)}(\textit{{0}})}{K!}\bm{q}^{K}+\cdots+\frac{\mathcal{F}^{(n)}(\textit{{0}})}{n!}\bm{q}^{n}+\cdots~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(20)
+
+We construct auxiliary functions:
+
+ℋ
+
+​
+
+(
+
+𝒕
+
+)
+
+\displaystyle\mathcal{H}(\bm{t})
+
+=
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+−
+
+[
+
+ℱ
+
+​
+
+(
+
+𝒕
+
+)
+
++
+
+ℱ
+
+′
+
+​
+
+(
+
+𝒕
+
+)
+
+​
+
+(
+
+𝒒
+
+−
+
+𝒕
+
+)
+
++
+
+ℱ
+
+′′
+
+​
+
+(
+
+𝒕
+
+)
+
+2
+
+!
+
+​
+
+(
+
+𝒒
+
+−
+
+𝒕
+
+)
+
+2
+
++
+
+⋯
+
++
+
+ℱ
+
+(
+
+K
+
+)
+
+​
+
+(
+
+𝒕
+
+)
+
+K
+
+!
+
+​
+
+(
+
+𝒒
+
+−
+
+𝒕
+
+)
+
+K
+
+]
+
+,
+
+\displaystyle=\mathcal{F}(\bm{q})-[\mathcal{F}(\bm{t})+\mathcal{F}^{\prime}(\bm{t})(\bm{q}-\bm{t})+\frac{\mathcal{F}^{\prime\prime}(\bm{t})}{2!}(\bm{q}-\bm{t})^{2}+\cdots+\frac{\mathcal{F}^{(K)}(\bm{t})}{K!}(\bm{q}-\bm{t})^{K}]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(21)
+
+𝒢
+
+​
+
+(
+
+𝒕
+
+)
+
+\displaystyle\mathcal{G}(\bm{t})
+
+=
+
+(
+
+𝒒
+
+−
+
+𝒕
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+.
+
+\displaystyle=(\bm{q}-\bm{t})^{(K+1)}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(22)
+
+Assume 
+
+𝒒
+
+&gt;
+
+0
+
+\bm{q}&gt;0
+
+. Then, 
+
+ℋ
+
+\mathcal{H}
+
+ and 
+
+𝒢
+
+\mathcal{G}
+
+ are still continuously differentiable, and the following rules apply:
+
+ℋ
+
+​
+
+(
+
+𝒕
+
+)
+
+′
+
+=
+
+−
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝒕
+
+)
+
+K
+
+!
+
+​
+
+(
+
+𝒒
+
+−
+
+𝒕
+
+)
+
+K
+
+,
+
+\displaystyle\mathcal{H}(\bm{t})^{\prime}=-\frac{\mathcal{F}^{(K+1)}(\bm{t})}{K!}(\bm{q}-\bm{t})^{K}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0},}
+
+(23)
+
+𝒢
+
+​
+
+(
+
+𝒕
+
+)
+
+′
+
+=
+
+−
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝒒
+
+−
+
+𝒕
+
+)
+
+K
+
+≠
+
+0
+
+.
+
+\displaystyle\mathcal{G}(\bm{t})^{\prime}=-(K+1)(\bm{q}-\bm{t})^{K}\neq\textit{{0}}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(24)
+
+Since 
+
+ℋ
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+𝒢
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+0
+
+\mathcal{H}(\bm{q})=\mathcal{G}(\bm{q})=0
+
+, by the Cauchy Mean Value Theorem,
+
+∃
+
+𝝃
+
+∈
+
+(
+
+0
+
+,
+
+𝒒
+
+)
+
+,
+
+s
+
+.
+
+t
+
+.
+
+\exists~\bm{\xi}\in(0,\bm{q}),s.t.
+
+ℋ
+
+​
+
+(
+
+𝟎
+
+)
+
+𝒢
+
+​
+
+(
+
+𝟎
+
+)
+
+=
+
+ℋ
+
+​
+
+(
+
+𝟎
+
+)
+
+−
+
+ℋ
+
+​
+
+(
+
+𝒒
+
+)
+
+𝒢
+
+​
+
+(
+
+𝟎
+
+)
+
+−
+
+𝒢
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+ℋ
+
+​
+
+(
+
+𝟎
+
+)
+
+−
+
+ℋ
+
+​
+
+(
+
+𝒒
+
+)
+
+𝒢
+
+​
+
+(
+
+𝟎
+
+)
+
+−
+
+𝒢
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+ℋ
+
+′
+
+​
+
+(
+
+𝝃
+
+)
+
+𝒢
+
+′
+
+​
+
+(
+
+𝝃
+
+)
+
+=
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+.
+
+\displaystyle\frac{\mathcal{H}(\bm{0})}{\mathcal{G}(\bm{0})}=\frac{\mathcal{H}(\bm{0})-\mathcal{H}(\bm{q})}{\mathcal{G}(\bm{0})-\mathcal{G}(\bm{q})}=\frac{\mathcal{H}(\bm{0})-\mathcal{H}(\bm{q})}{\mathcal{G}(\bm{0})-\mathcal{G}(\bm{q})}=\frac{\mathcal{H}^{\prime}(\bm{\xi})}{\mathcal{G}^{\prime}(\bm{\xi})}=\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(25)
+
+Therefore, we can derive the following equation:
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+ℱ
+
+​
+
+(
+
+0
+
+)
+
++
+
+ℱ
+
+′
+
+​
+
+(
+
+0
+
+)
+
+​
+
+𝒒
+
++
+
+ℱ
+
+′′
+
+​
+
+(
+
+0
+
+)
+
+2
+
+!
+
+​
+
+𝒒
+
+2
+
++
+
+⋯
+
++
+
+ℱ
+
+(
+
+K
+
+)
+
+​
+
+(
+
+0
+
+)
+
+K
+
+!
+
+​
+
+𝒒
+
+K
+
++
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+0
+
+,
+
+𝒒
+
+]
+
+.
+
+\displaystyle\mathcal{\mathcal{F}}(\bm{q})=\mathcal{F}(\textit{{0}})+\mathcal{F}^{\prime}(\textit{{0}})\bm{q}+\frac{\mathcal{F}^{\prime\prime}(\textit{{0}})}{2!}\bm{q}^{2}+\cdots+\frac{\mathcal{F}^{(K)}(\textit{{0}})}{K!}\bm{q}^{K}+\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[0,\bm{q}]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(26)
+
+Let 
+
+C
+
+i
+
+,
+
+t
+
+=
+
+ℱ
+
+(
+
+i
+
+)
+
+i
+
+!
+
+C_{i,t}=\frac{\mathcal{F}^{(i)}}{i!}
+
+. Then, we have the following equation:
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+=
+
+C
+
+0
+
+,
+
+t
+
++
+
+C
+
+1
+
+,
+
+t
+
+​
+
+𝒒
+
++
+
+C
+
+2
+
+,
+
+t
+
+​
+
+𝒒
+
+2
+
++
+
+⋯
+
++
+
+C
+
+K
+
+,
+
+t
+
+​
+
+𝒒
+
+K
+
++
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+0
+
+,
+
+𝒒
+
+]
+
+.
+
+\displaystyle\mathcal{\mathcal{F}}(\bm{q})=C_{0,t}+C_{1,t}\bm{q}+C_{2,t}\bm{q}^{2}+\cdots+C_{K,t}\bm{q}^{K}+\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[0,\bm{q}]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(27)
+
+That is:
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+−
+
+𝑸
+
+𝒕
+
+=
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+0
+
+,
+
+𝒒
+
+]
+
+.
+
+\displaystyle\mathcal{\mathcal{F}}(\bm{q})-\bm{Q_{t}}=\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[0,\bm{q}]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(28)
+
+For all 
+
+𝒒
+
+&gt;
+
+0
+
+\bm{q}&gt;0
+
+ and 
+
+𝒒
+
+&lt;
+
+0
+
+\bm{q}&lt;0
+
+, we have the following equation:
+
+|
+
+ℱ
+
+​
+
+(
+
+𝒒
+
+)
+
+−
+
+𝑸
+
+𝒕
+
+|
+
+=
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+−
+
+|
+
+𝒒
+
+|
+
+,
+
+|
+
+𝒒
+
+|
+
+]
+
+.
+
+\displaystyle|\mathcal{\mathcal{F}}(\bm{q})-\bm{Q_{t}}|=\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[-|\bm{q}|,|\bm{q}|]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(29)
+
+And that is:
+
+|
+
+𝑸
+
+𝒕
+
+∗
+
+−
+
+𝑸
+
+𝒕
+
+|
+
+=
+
+ℱ
+
+(
+
+K
+
++
+
+1
+
+)
+
+​
+
+(
+
+𝝃
+
+)
+
+(
+
+K
+
++
+
+1
+
+)
+
+!
+
+​
+
+𝒒
+
+(
+
+K
+
++
+
+1
+
+)
+
+,
+
+𝝃
+
+∈
+
+[
+
+−
+
+|
+
+𝒒
+
+|
+
+,
+
+|
+
+𝒒
+
+|
+
+]
+
+.
+
+\displaystyle|\bm{Q_{t}}^{*}-\bm{Q_{t}}|=\frac{\mathcal{F}^{(K+1)}(\bm{\xi})}{(K+1)!}\bm{q}^{(K+1)},\bm{\xi}\in[-|\bm{q}|,|\bm{q}|]~{\color[rgb]{0,0,0}\definecolor[named]{pgfstrokecolor}{rgb}{0,0,0}\pgfsys@color@gray@stroke{0}\pgfsys@color@gray@fill{0}.}
+
+(30)
+
+Appendix D 
+Experimental Details
+
+D.1 
+Datasets
+
+To conduct comprehensive and fair comparisons for different models, we conduct experiments on ten well-known forecasting benchmarks as the target datasets, including:
+(I) 
+ETT
+ 
+(Zhou
+ et al.
+, 
+2021
+)
+ datasets contain 7 variates collected from two different electric transformers from July 2016 to July 2018. It consists of four subsets, of which ETTh1/ETTh2 are recorded hourly, and ETTm1/ETTm2 are recorded every 15 minutes.
+(II) 
+Electricity
+ 
+(Trindade,Artur, 
+2015
+)
+ contains the electricity consumption of 321 customers from July 2016 to July 2019, recorded hourly.
+(III) 
+Traffic
+ 
+(Wu
+ et al.
+, 
+2021
+)
+ contains road occupancy rates measured by 862 sensors on freeways in the San Francisco Bay Area from 2015 to 2016, recorded hourly.
+(IV) 
+Solar
+ 
+(Lai
+ et al.
+, 
+2018
+)
+ records solar power generation from 137 PV plants in 2006, every 10 minutes.
+(V) 
+Weather
+ 
+(Wu
+ et al.
+, 
+2021
+)
+ collects 21 meteorological indicators, including temperature and barometric pressure, for Germany in 2020, recorded every 10 minutes.
+(VI) 
+AQShunyi
+ 
+(Zhang
+ et al.
+, 
+2017
+)
+ is an air quality dataset from a measurement station, for 4 years.
+(VII) 
+ZafNoo
+ 
+(Poyatos
+ et al.
+, 
+2020
+)
+ is collected from the Sapflux data project and includes sap flow measurements and environmental variables. The details of the benchmark
+datasets are included in Table 
+
+4
+
+Table 4: 
+Statistics of datasets.
+
+Dataset
+
+Domain
+
+Frequency
+
+Lengths
+
+Dim
+
+Split
+
+Description
+
+ETTh1
+
+Electricity
+
+1 hour
+
+14,400
+
+7
+
+6:2:2
+
+Power transformer 1, comprising seven indicators such as oil temperature and useful load
+
+ETTh2
+
+Electricity
+
+1 hour
+
+14,400
+
+7
+
+6:2:2
+
+Power transformer 2, comprising seven indicators such as oil temperature and useful load
+
+ETTm1
+
+Electricity
+
+15 mins
+
+57,600
+
+7
+
+6:2:2
+
+Power transformer 1, comprising seven indicators such as oil temperature and useful load
+
+ETTm2
+
+Electricity
+
+15 mins
+
+57,600
+
+7
+
+6:2:2
+
+Power transformer 2, comprising seven indicators such as oil temperature and useful load
+
+Weather
+
+Environment
+
+10 mins
+
+52,696
+
+21
+
+7:1:2
+
+Recorded
+every for the whole year 2020, which contains 21 meteorological indicators
+
+Electricity
+
+Electricity
+
+1 hour
+
+26,304
+
+321
+
+7:1:2
+
+Electricity records the electricity consumption in kWh every 1 hour from 2012 to 2014
+
+Solar
+
+Energy
+
+10 mins
+
+52,560
+
+137
+
+6:2:2
+
+Solar production records collected from 137 PV plants in Alabama
+
+Traffic
+
+Traffic
+
+1 hour
+
+17,544
+
+862
+
+7:1:2
+
+Road occupancy rates measured by 862 sensors on San Francisco Bay area freeways
+
+AQShunyi
+
+Environment
+
+1 hour
+
+35,064
+
+11
+
+7:1:2
+
+Air quality dataset from a measurement
+station, for 4 years
+
+ZafNoo
+
+Nature
+
+30 mins
+
+19,225
+
+11
+
+7:1:2
+
+Sap flow measurements and environmental variables from the Sapflux data project.
+
+D.2 
+Baselines
+
+Remarkable achievements in deep learning have been witnessed across time series analysis 
+(Wang
+ et al.
+, 
+2026a
+; Tian
+ et al.
+, 
+2026
+; Yu
+ et al.
+, 
+2025b
+; Wang
+ et al.
+, 
+2026b
+; Cheng
+ et al.
+, 
+2026
+; Wang
+ et al.
+, 
+2025c
+; Yu
+ et al.
+, 
+2025a
+; Wang
+ et al.
+, 
+2025b
+; Shang
+ et al.
+, 
+2026
+; Wang
+ et al.
+, 
+2025a
+; Shang
+ et al.
+, 
+2024b
+; Wang
+ et al.
+, 
+2023
+; Chen
+ et al.
+, 
+2023
+)
+, computer vision 
+(Ma
+ et al.
+, 
+2024a
+; 
+2025a
+)
+, and various other domains
+(Ma
+ et al.
+, 
+2025b
+; Shao
+ et al.
+, 
+2025
+; Tian
+ et al.
+, 
+2026
+; Wu
+ et al.
+, 
+2026
+; Li
+ et al.
+, 
+2026
+; Ma
+ et al.
+, 
+2014
+)
+. Existing literature indicates that features extracted automatically usually surpass human-designed ones in terms of performance
+(Ma
+ et al.
+, 
+2024b
+; Wu
+ et al.
+, 
+2025b
+; Ma
+ et al.
+, 
+2025c
+; Wu
+ et al.
+, 
+2025a
+; Liu
+ et al.
+, 
+2026a
+; Wang
+ et al.
+, 
+2026c
+; Cheng
+ et al.
+, 
+2023
+)
+.
+
+In the realm of time series forecasting, numerous models have surfaced in recent years. We choose models with superior predictive performance in our benchmark, including the pre-trained time series models: Timer 
+(Liu
+ et al.
+, 
+2024e
+)
+, TTM 
+(Ekambaram
+ et al.
+, 
+2024b
+)
+ and Moment 
+(Goswami
+ et al.
+, 
+2024
+)
+; The LLM-based models: CALF 
+(Liu
+ et al.
+, 
+2025
+)
+, GPT4TS 
+(Zhou
+ et al.
+, 
+2023
+)
+, UniTime 
+(Liu
+ et al.
+, 
+2024b
+)
+; The specific descriptions for each of these models—see Table 
+
+5
+
+.
+
+Table 5: 
+Descriptions of time series forecasting models in experiment.
+
+Models
+
+Descriptions
+
+Moment 
+(Goswami
+ et al.
+, 
+2024
+)
+
+Moment is a transformer system pre-trained on a masked time series task. It reconstructs masked portions of time series
+
+for tasks like forecasting, classification, anomaly detection, and imputation.
+
+TTM 
+(Ekambaram
+ et al.
+, 
+2024b
+)
+
+It is based on MLP-Mixer blocks with gated attention and multi-resolution sampling. It captures temporal patterns and
+
+cross-channel correlations for time-series forecasting, optimized for zero/few-shot learning with low computational cost.
+
+Timer 
+(Liu
+ et al.
+, 
+2024e
+)
+
+Timer is a GPT-style autoregressive model for time series analysis, predicting the next token in single-series sequences.
+
+It supports tasks like forecasting, imputation, and anomaly detection across different time series.
+
+CALF 
+(Liu
+ et al.
+, 
+2025
+)
+
+CALF is a cross-modal knowledge distillation framework that aligns time series data with pre-trained LLMs by
+
+leveraging both static and dynamic knowledge, achieving state-of-the-art performance in both long- and
+
+short-term forecasting tasks with strong generalization abilities.
+
+GPT4TS 
+(Zhou
+ et al.
+, 
+2023
+)
+
+GPT4TS fine-tunes the limited parameters of LLM, which demonstrates competitive performance by transferring
+
+knowledge from large-scale pre-training text data.
+
+UniTime 
+(Liu
+ et al.
+, 
+2024b
+)
+
+UniTime designs domain instructions to align time series and text modalities.
+
+D.3 
+Implementation Details
+
+We utilize the TSFM-Bench 
+(Li
+ et al.
+, 
+2025
+)
+ code repository for
+unified evaluation. Following the settings in TFB 
+(Qiu
+ et al.
+, 
+2024
+)
+ and FMTS-Bench 
+(Li
+ et al.
+, 
+2025
+)
+, we do not apply the “Drop Last”
+trick to ensure a fair comparison. All experiments of CoRA are conducted using PyTorch in Python
+3.10 and executed on an NVIDIA Tesla-A800 GPU. The MSE loss function guides the training
+process and employs the ADAM optimizer.
+
+Appendix E 
+Full results
+
+Table 6: 
+The table reports MSE and MAE of LLM-based models for different forecasting horizons 
+
+F
+
+∈
+
+{
+
+96
+
+,
+
+192
+
+,
+
+336
+
+,
+
+720
+
+}
+
+F\in\{96,192,336,720\}
+
+. The better results are highlighted in 
+bold
+.
+
+Model
+
+GPT4TS (2023)
+
+CALF (2025)
+
+UniTime (2024)
+
+Plugin
+
+✗
+
+✓
+
+✗
+
+✓
+
+✗
+
+✓
+
+Metric
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+ETTh1
+
+96
+
+0.439
+
+0.447
+
+0.427
+
+0.435
+
+0.407
+
+0.427
+
+0.396
+
+0.417
+
+0.718
+
+0.575
+
+0.690
+
+0.557
+
+192
+
+0.461
+
+0.458
+
+0.449
+
+0.448
+
+0.429
+
+0.443
+
+0.420
+
+0.433
+
+0.750
+
+0.592
+
+0.723
+
+0.573
+
+336
+
+0.464
+
+0.468
+
+0.451
+
+0.458
+
+0.443
+
+0.456
+
+0.433
+
+0.446
+
+0.723
+
+0.592
+
+0.702
+
+0.582
+
+720
+
+0.509
+
+0.512
+
+0.497
+
+0.496
+
+0.495
+
+0.495
+
+0.487
+
+0.484
+
+0.767
+
+0.623
+
+0.739
+
+0.606
+
+ETTh2
+
+96
+
+0.331
+
+0.382
+
+0.318
+
+0.369
+
+0.303
+
+0.364
+
+0.297
+
+0.356
+
+0.360
+
+0.391
+
+0.351
+
+0.383
+
+192
+
+0.370
+
+0.408
+
+0.356
+
+0.393
+
+0.386
+
+0.402
+
+0.378
+
+0.391
+
+0.388
+
+0.430
+
+0.376
+
+0.417
+
+336
+
+0.380
+
+0.422
+
+0.369
+
+0.413
+
+0.387
+
+0.419
+
+0.382
+
+0.408
+
+0.393
+
+0.436
+
+0.382
+
+0.427
+
+720
+
+0.419
+
+0.452
+
+0.405
+
+0.441
+
+0.417
+
+0.449
+
+0.409
+
+0.458
+
+0.455
+
+0.473
+
+0.437
+
+0.458
+
+ETTm1
+
+96
+
+0.344
+
+0.381
+
+0.333
+
+0.372
+
+0.319
+
+0.366
+
+0.309
+
+0.361
+
+0.358
+
+0.385
+
+0.345
+
+0.377
+
+192
+
+0.376
+
+0.398
+
+0.366
+
+0.389
+
+0.346
+
+0.381
+
+0.338
+
+0.372
+
+0.386
+
+0.403
+
+0.371
+
+0.391
+
+336
+
+0.395
+
+0.408
+
+0.386
+
+0.399
+
+0.386
+
+0.407
+
+0.378
+
+0.396
+
+0.421
+
+0.420
+
+0.403
+
+0.407
+
+720
+
+0.442
+
+0.434
+
+0.432
+
+0.425
+
+0.440
+
+0.433
+
+0.432
+
+0.424
+
+0.469
+
+0.448
+
+0.459
+
+0.435
+
+ETTm2
+
+96
+
+0.190
+
+0.281
+
+0.184
+
+0.274
+
+0.182
+
+0.272
+
+0.177
+
+0.267
+
+0.191
+
+0.278
+
+0.183
+
+0.267
+
+192
+
+0.242
+
+0.314
+
+0.232
+
+0.306
+
+0.238
+
+0.310
+
+0.230
+
+0.304
+
+0.249
+
+0.316
+
+0.239
+
+0.307
+
+336
+
+0.298
+
+0.350
+
+0.289
+
+0.341
+
+0.297
+
+0.349
+
+0.287
+
+0.340
+
+0.345
+
+0.375
+
+0.334
+
+0.367
+
+720
+
+0.387
+
+0.401
+
+0.371
+
+0.390
+
+0.373
+
+0.397
+
+0.363
+
+0.390
+
+0.382
+
+0.392
+
+0.367
+
+0.382
+
+Electricity
+
+96
+
+0.180
+
+0.295
+
+0.173
+
+0.288
+
+0.142
+
+0.241
+
+0.139
+
+0.236
+
+0.174
+
+0.283
+
+0.168
+
+0.277
+
+192
+
+0.194
+
+0.308
+
+0.186
+
+0.302
+
+0.158
+
+0.254
+
+0.152
+
+0.248
+
+0.186
+
+0.292
+
+0.181
+
+0.285
+
+336
+
+0.209
+
+0.319
+
+0.204
+
+0.314
+
+0.175
+
+0.272
+
+0.169
+
+0.263
+
+0.201
+
+0.305
+
+0.195
+
+0.300
+
+720
+
+0.248
+
+0.349
+
+0.241
+
+0.340
+
+0.218
+
+0.307
+
+0.214
+
+0.299
+
+0.242
+
+0.337
+
+0.233
+
+0.325
+
+Traffic
+
+96
+
+0.440
+
+0.323
+
+0.429
+
+0.314
+
+0.407
+
+0.299
+
+0.395
+
+0.291
+
+0.424
+
+0.311
+
+0.414
+
+0.303
+
+192
+
+0.423
+
+0.305
+
+0.413
+
+0.299
+
+0.424
+
+0.309
+
+0.413
+
+0.301
+
+0.437
+
+0.320
+
+0.427
+
+0.309
+
+336
+
+0.433
+
+0.309
+
+0.425
+
+0.301
+
+0.436
+
+0.319
+
+0.426
+
+0.309
+
+0.476
+
+0.333
+
+0.465
+
+0.325
+
+720
+
+0.468
+
+0.325
+
+0.455
+
+0.315
+
+0.477
+
+0.342
+
+0.467
+
+0.332
+
+0.485
+
+0.363
+
+0.477
+
+0.354
+
+Solar
+
+96
+
+0.243
+
+0.262
+
+0.233
+
+0.251
+
+0.204
+
+0.276
+
+0.198
+
+0.269
+
+0.251
+
+0.286
+
+0.246
+
+0.278
+
+192
+
+0.259
+
+0.295
+
+0.250
+
+0.282
+
+0.225
+
+0.291
+
+0.220
+
+0.284
+
+0.251
+
+0.321
+
+0.246
+
+0.313
+
+336
+
+0.260
+
+0.278
+
+0.250
+
+0.267
+
+0.244
+
+0.308
+
+0.239
+
+0.302
+
+0.253
+
+0.323
+
+0.247
+
+0.316
+
+720
+
+0.260
+
+0.281
+
+0.248
+
+0.275
+
+0.247
+
+0.314
+
+0.240
+
+0.308
+
+0.256
+
+0.327
+
+0.253
+
+0.320
+
+Weather
+
+96
+
+0.189
+
+0.244
+
+0.181
+
+0.237
+
+0.164
+
+0.217
+
+0.161
+
+0.211
+
+0.184
+
+0.240
+
+0.175
+
+0.229
+
+192
+
+0.226
+
+0.276
+
+0.218
+
+0.265
+
+0.207
+
+0.255
+
+0.201
+
+0.248
+
+0.228
+
+0.275
+
+0.217
+
+0.265
+
+336
+
+0.270
+
+0.306
+
+0.260
+
+0.294
+
+0.260
+
+0.293
+
+0.253
+
+0.284
+
+0.271
+
+0.305
+
+0.259
+
+0.293
+
+720
+
+0.330
+
+0.348
+
+0.320
+
+0.336
+
+0.323
+
+0.340
+
+0.312
+
+0.331
+
+0.335
+
+0.351
+
+0.323
+
+0.336
+
+AQShunyi
+
+96
+
+0.800
+
+0.536
+
+0.786
+
+0.526
+
+0.691
+
+0.510
+
+0.675
+
+0.501
+
+0.691
+
+0.513
+
+0.667
+
+0.496
+
+192
+
+0.846
+
+0.550
+
+0.824
+
+0.538
+
+0.722
+
+0.517
+
+0.701
+
+0.503
+
+0.738
+
+0.523
+
+0.712
+
+0.509
+
+336
+
+0.855
+
+0.557
+
+0.832
+
+0.545
+
+0.736
+
+0.526
+
+0.719
+
+0.517
+
+0.748
+
+0.542
+
+0.721
+
+0.528
+
+720
+
+0.897
+
+0.574
+
+0.884
+
+0.559
+
+0.785
+
+0.552
+
+0.771
+
+0.539
+
+0.797
+
+0.565
+
+0.767
+
+0.544
+
+ZafNoo
+
+96
+
+0.515
+
+0.486
+
+0.505
+
+0.479
+
+0.471
+
+0.434
+
+0.457
+
+0.426
+
+0.473
+
+0.448
+
+0.458
+
+0.435
+
+192
+
+0.552
+
+0.505
+
+0.542
+
+0.495
+
+0.532
+
+0.476
+
+0.517
+
+0.464
+
+0.547
+
+0.482
+
+0.526
+
+0.465
+
+336
+
+0.583
+
+0.516
+
+0.574
+
+0.507
+
+0.569
+
+0.494
+
+0.554
+
+0.483
+
+0.571
+
+0.496
+
+0.553
+
+0.484
+
+720
+
+0.612
+
+0.532
+
+0.594
+
+0.517
+
+0.629
+
+0.522
+
+0.610
+
+0.509
+
+0.659
+
+0.538
+
+0.633
+
+0.522
+
+Table 7: 
+The table reports MSE and MAE of pre-trained models for different forecasting horizons 
+
+F
+
+∈
+
+{
+
+96
+
+,
+
+192
+
+,
+
+336
+
+,
+
+720
+
+}
+
+F\in\{96,192,336,720\}
+
+. The better results are highlighted in 
+bold
+.
+
+Model
+
+Timer (2024)
+
+Moment (2024)
+
+TTM (2024)
+
+CoRA
+
+✗
+
+✓
+
+✗
+
+✓
+
+✗
+
+✓
+
+Metric
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+MSE
+
+MAE
+
+ETTh1
+
+96
+
+0.395
+
+0.409
+
+0.390
+
+0.405
+
+0.409
+
+0.422
+
+0.395
+
+0.411
+
+0.364
+
+0.392
+
+0.357
+
+0.386
+
+192
+
+0.458
+
+0.458
+
+0.453
+
+0.446
+
+0.428
+
+0.436
+
+0.416
+
+0.432
+
+0.391
+
+0.410
+
+0.381
+
+0.400
+
+336
+
+0.496
+
+0.487
+
+0.495
+
+0.479
+
+0.457
+
+0.451
+
+0.449
+
+0.441
+
+0.411
+
+0.430
+
+0.408
+
+0.426
+
+720
+
+0.851
+
+0.652
+
+0.833
+
+0.650
+
+0.483
+
+0.483
+
+0.467
+
+0.473
+
+0.454
+
+0.472
+
+0.444
+
+0.467
+
+ETTh2
+
+96
+
+0.292
+
+0.344
+
+0.287
+
+0.339
+
+0.310
+
+0.361
+
+0.302
+
+0.349
+
+0.272
+
+0.330
+
+0.271
+
+0.321
+
+192
+
+0.372
+
+0.397
+
+0.367
+
+0.390
+
+0.349
+
+0.389
+
+0.337
+
+0.386
+
+0.340
+
+0.373
+
+0.334
+
+0.369
+
+336
+
+0.373
+
+0.414
+
+0.371
+
+0.410
+
+0.365
+
+0.408
+
+0.359
+
+0.404
+
+0.372
+
+0.402
+
+0.370
+
+0.401
+
+720
+
+0.441
+
+0.466
+
+0.435
+
+0.453
+
+0.402
+
+0.437
+
+0.401
+
+0.423
+
+0.386
+
+0.429
+
+0.384
+
+0.420
+
+ETTm1
+
+96
+
+0.303
+
+0.351
+
+0.302
+
+0.349
+
+0.312
+
+0.358
+
+0.310
+
+0.353
+
+0.299
+
+0.345
+
+0.297
+
+0.342
+
+192
+
+0.364
+
+0.390
+
+0.360
+
+0.384
+
+0.342
+
+0.375
+
+0.339
+
+0.371
+
+0.341
+
+0.367
+
+0.341
+
+0.361
+
+336
+
+0.405
+
+0.414
+
+0.400
+
+0.408
+
+0.368
+
+0.391
+
+0.367
+
+0.379
+
+0.367
+
+0.383
+
+0.359
+
+0.378
+
+720
+
+0.750
+
+0.560
+
+0.747
+
+0.549
+
+0.416
+
+0.417
+
+0.407
+
+0.403
+
+0.422
+
+0.413
+
+0.413
+
+0.411
+
+ETTm2
+
+96
+
+0.168
+
+0.250
+
+0.166
+
+0.243
+
+0.177
+
+0.265
+
+0.173
+
+0.257
+
+0.164
+
+0.250
+
+0.160
+
+0.247
+
+192
+
+0.238
+
+0.303
+
+0.236
+
+0.297
+
+0.228
+
+0.298
+
+0.226
+
+0.296
+
+0.223
+
+0.291
+
+0.218
+
+0.287
+
+336
+
+0.323
+
+0.362
+
+0.315
+
+0.353
+
+0.278
+
+0.334
+
+0.274
+
+0.330
+
+0.283
+
+0.331
+
+0.278
+
+0.323
+
+720
+
+0.386
+
+0.415
+
+0.384
+
+0.411
+
+0.364
+
+0.389
+
+0.357
+
+0.384
+
+0.365
+
+0.381
+
+0.356
+
+0.372
+
+Electricity
+
+96
+
+0.140
+
+0.236
+
+0.137
+
+0.231
+
+0.159
+
+0.242
+
+0.158
+
+0.235
+
+0.146
+
+0.246
+
+0.143
+
+0.240
+
+192
+
+0.163
+
+0.257
+
+0.163
+
+0.253
+
+0.187
+
+0.265
+
+0.183
+
+0.256
+
+0.166
+
+0.265
+
+0.165
+
+0.264
+
+336
+
+0.185
+
+0.281
+
+0.185
+
+0.278
+
+0.258
+
+0.287
+
+0.256
+
+0.285
+
+0.181
+
+0.282
+
+0.180
+
+0.278
+
+720
+
+0.320
+
+0.368
+
+0.316
+
+0.359
+
+0.360
+
+0.372
+
+0.348
+
+0.364
+
+0.224
+
+0.316
+
+0.219
+
+0.309
+
+Traffic
+
+96
+
+0.383
+
+0.272
+
+0.379
+
+0.266
+
+0.392
+
+0.278
+
+0.390
+
+0.272
+
+0.450
+
+0.326
+
+0.445
+
+0.320
+
+192
+
+0.414
+
+0.286
+
+0.411
+
+0.280
+
+0.444
+
+0.297
+
+0.429
+
+0.287
+
+0.467
+
+0.331
+
+0.459
+
+0.324
+
+336
+
+0.436
+
+0.299
+
+0.426
+
+0.294
+
+0.436
+
+0.302
+
+0.429
+
+0.293
+
+0.493
+
+0.346
+
+0.489
+
+0.341
+
+720
+
+0.571
+
+0.484
+
+0.559
+
+0.484
+
+0.552
+
+0.494
+
+0.540
+
+0.478
+
+0.534
+
+0.366
+
+0.530
+
+0.358
+
+Solar
+
+96
+
+0.170
+
+0.219
+
+0.169
+
+0.216
+
+0.203
+
+0.270
+
+0.201
+
+0.268
+
+0.255
+
+0.208
+
+0.251
+
+0.206
+
+192
+
+0.197
+
+0.248
+
+0.196
+
+0.241
+
+0.215
+
+0.276
+
+0.209
+
+0.274
+
+0.271
+
+0.241
+
+0.269
+
+0.241
+
+336
+
+0.203
+
+0.255
+
+0.198
+
+0.254
+
+0.225
+
+0.282
+
+0.224
+
+0.272
+
+0.274
+
+0.239
+
+0.274
+
+0.239
+
+720
+
+0.336
+
+0.337
+
+0.328
+
+0.335
+
+0.225
+
+0.281
+
+0.218
+
+0.281
+
+0.278
+
+0.237
+
+0.271
+
+0.235
+
+Weather
+
+96
+
+0.150
+
+0.200
+
+0.148
+
+0.195
+
+0.170
+
+0.227
+
+0.164
+
+0.224
+
+0.149
+
+0.196
+
+0.149
+
+0.194
+
+192
+
+0.215
+
+0.264
+
+0.214
+
+0.259
+
+0.211
+
+0.260
+
+0.208
+
+0.260
+
+0.195
+
+0.239
+
+0.193
+
+0.237
+
+336
+
+0.283
+
+0.317
+
+0.278
+
+0.312
+
+0.256
+
+0.293
+
+0.251
+
+0.283
+
+0.245
+
+0.278
+
+0.240
+
+0.274
+
+720
+
+0.360
+
+0.375
+
+0.356
+
+0.366
+
+0.327
+
+0.343
+
+0.323
+
+0.337
+
+0.315
+
+0.330
+
+0.313
+
+0.322
+
+AQShunyi
+
+96
+
+0.534
+
+0.434
+
+0.524
+
+0.432
+
+0.729
+
+0.491
+
+0.728
+
+0.475
+
+0.638
+
+0.481
+
+0.635
+
+0.473
+
+192
+
+0.713
+
+0.521
+
+0.705
+
+0.511
+
+0.706
+
+0.509
+
+0.685
+
+0.495
+
+0.687
+
+0.501
+
+0.669
+
+0.498
+
+336
+
+0.735
+
+0.526
+
+0.715
+
+0.518
+
+0.724
+
+0.521
+
+0.709
+
+0.520
+
+0.710
+
+0.516
+
+0.694
+
+0.512
+
+720
+
+0.792
+
+0.543
+
+0.779
+
+0.529
+
+0.778
+
+0.544
+
+0.774
+
+0.528
+
+0.766
+
+0.543
+
+0.757
+
+0.540
+
+ZafNoo
+
+96
+
+0.437
+
+0.400
+
+0.431
+
+0.396
+
+0.476
+
+0.442
+
+0.475
+
+0.430
+
+0.424
+
+0.405
+
+0.420
+
+0.400
+
+192
+
+0.522
+
+0.453
+
+0.517
+
+0.452
+
+0.522
+
+0.465
+
+0.504
+
+0.448
+
+0.486
+
+0.441
+
+0.484
+
+0.437
+
+336
+
+0.548
+
+0.480
+
+0.547
+
+0.471
+
+0.558
+
+0.482
+
+0.540
+
+0.482
+
+0.537
+
+0.468
+
+0.523
+
+0.456
+
+720
+
+0.617
+
+0.514
+
+0.610
+
+0.508
+
+0.594
+
+0.501
+
+0.575
+
+0.489
+
+0.571
+
+0.493
+
+0.561
+
+0.479
+
+Appendix F 
+More Analysis on CoRA
+
+F.1 
+Comparison in Different Sampling Rate
+
+To further demonstrate the advantages of CoRA, we compared its performance with LIFT 
+(Zhao and Shen, 
+2024
+)
+ and C-LoRA 
+(Nie
+ et al.
+, 
+2024
+)
+ using TTM as the backbone and setting H to 96, under different sampling rates in the few-shot setting. As shown in Table 
+
+8
+
+, CoRA consistently outperforms LIFT and C-LoRA, especially at lower sampling rates where LIFT and C-LoRA suffer from insufficient training data, leading to degraded performance. CoRA’s superior performance is attributed to its comprehensive modeling of correlations and efficient utilization of TSFMs. As the sampling rate increases, LIFT and C-LoRA also improve TSFMs’ performance, but at a higher sampling rate will be a higher training cost.
+
+Table 8: 
+The sampling rate set to {5%, 10%, 15%, 20%, 25%}. 
+Black
+: the best, 
+Underline
+: the 2nd best.
+
+Dataset
+
+ETTm2
+
+Electricity
+
+Rate
+
+5%
+
+10%
+
+15%
+
+20%
+
+25%
+
+5%
+
+10%
+
+15%
+
+20%
+
+25%
+
+TTM
+
+0.164
+
+0.162
+
+0.163
+
+0.160
+
+0.157
+
+0.146
+
+0.143
+
+0.145
+
+0.141
+
+0.142
+
++ LIFT
+
+0.162
+
+0.163
+
+0.161
+
+0.158
+
+0.156
+
+0.149
+
+0.145
+
+0.144
+
+0.139
+
+0.139
+
++ C-LoRA
+
+0.166
+
+0.163
+
+0.162
+
+0.159
+
+0.155
+
+0.148
+
+0.146
+
+0.147
+
+0.140
+
+0.141
+
++ CoRA
+
+ 
+
+0.160
+
+±
+
+0.003
+
+\scriptstyle\pm 0.003
+
+ 
+
+0.158
+
+±
+
+0.002
+
+\scriptstyle\pm 0.002
+
+ 
+
+0.159
+
+±
+
+0.003
+
+\scriptstyle\pm 0.003
+
+ 
+
+0.157
+
+±
+
+0.001
+
+\scriptstyle\pm 0.001
+
+ 
+
+0.153
+
+±
+
+0.002
+
+\scriptstyle\pm 0.002
+
+ 
+
+0.143
+
+±
+
+0.003
+
+\scriptstyle\pm 0.003
+
+ 
+
+0.141
+
+±
+
+0.003
+
+\scriptstyle\pm 0.003
+
+ 
+
+0.142
+
+±
+
+0.002
+
+\scriptstyle\pm 0.002
+
+ 
+
+0.138
+
+±
+
+0.002
+
+\scriptstyle\pm 0.002
+
+ 
+
+0.135
+
+±
+
+0.001
+
+\scriptstyle\pm 0.001
+
+F.2 
+Hyperparameter Sensitivity
+
+With TTM as the backbone and H set to 96, we study the hyperparameter sensitivity of CoRA, including the Degree of Polynomial (
+
+K
+
+K
+
+), the size of decomposition (
+
+M
+
+M
+
+), the layers’ number of projectors before and after HPCL (
+
+l
+
+1
+
+l_{1}
+
+ and 
+
+l
+
+2
+
+l_{2}
+
+).
+Figure 
+
+6(a)
+
+ show that 
+
+K
+
+K
+
+ is a robust hyperparameter, and we often choose 3 or 4 as common configurations.
+Figure 
+
+6(b)
+
+ illustrates that the selection of M does not need to increase rapidly with the number of channels.
+Figure 
+
+6(c)
+
+ and Figure 
+
+6(d)
+
+ show that too few layers may lead to insufficient fitting capacity, while too many can diminish generalization ability.
+We often choose 3 or 5 as common configurations.
+
+(a) 
+
+(b) 
+
+(c) 
+
+(d) 
+
+Figure 6: 
+Parameter sensitivity of main hyper-parameters in CoRA.
+
+F.3 
+Visualization of Heterogeneous Spaces.
+
+To further demonstrate the effectiveness of CoRA in modeling the DCorr, HCorr and PCorr, we conduct a visualization experiment. Specifically, by examining samples at 3 time steps and 4 channels in the Weather dataset, we compare the similarities between representations in the heterogeneous space. The result is shown in Figure 
+
+7
+
+. Among them, Figure 
+
+7(a)
+
+ illustrates the visualization of samples from the Weather dataset, with each time step comprising 64 time points. Figure 
+
+7(b)
+
+ shows the cosine similarity between the channel representations in positive and negative spaces. Based on observations, it can be concluded that within the 0-64 time points, Channel 1 and Channel 3 as well as Channel 2 and Channel 4 exhibit significant positive correlations. Within the 64-128 time points,Channel 2 Channel 3 and Channel 4 show significant positive correlations, while Channel 3 demonstrates channel independence. Within the 128-192 time points,Channel 1 and Channel 3 exhibit significant positive correlations, while they show significant negative correlations with Channel 2 and Channel 4. These findings align with the actual data, demonstrating that CoRA is capable of simultaneously capturing DCorr HCorr and PCorr.
+
+(a) 
+Samples at 3 time steps and 4 channels in Weather dataset.
+
+(b) 
+The similarity of representations in positive and negative spaces at 3 time steps.
+
+Figure 7: 
+Visualization of Heterogeneous Spaces
+
+Appendix G 
+The Use of Large Language Models
+
+The use of open-source Large Language Models (LLMs) in this work was strictly limited to assisting with the translation of certain terms and polishing a small portion of the text. LLMs did not contribute to the conceptual aspects of the research, including information retrieval, knowledge discovery, or the ideation process.
+
+◄
+
+ 
+
+ 
+Feeling
+lucky?
+
+ 
+
+ 
+Conversion
+report
+
+ 
+Report
+an issue
+
+ 
+View&nbsp;original
+on&nbsp;arXiv
+
+►
+
+Copyright
+
+Privacy Policy
+
+Generated on Sun Apr 5 19:13:04 2026 by 
+
+L
+a
+T
+e
+
+XML
+
+ 
+
+ var canMathML = typeof(MathMLElement) == "function";
+ if (!canMathML) {
+ var body = document.querySelector("body");
+ body.firstElementChild.setAttribute('style', 'opacity: 0;');
+ var loading = document.createElement("div");
+ loading.setAttribute("id", "mathjax-loading-spinner");
+ var message = document.createElement("div");
+ message.setAttribute("id", "mathjax-loading-message");
+ message.innerText = "Typesetting Equations...";
+ body.prepend(loading);
+ body.prepend(message);
+
+ var el = document.createElement("script");
+ el.src = "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js";
+ document.querySelector("head").appendChild(el);
+
+ window.MathJax = {
+ startup: {
+ pageReady: () => {
+ return MathJax.startup.defaultPageReady().then(() => {
+ body.removeChild(loading);
+ body.removeChild(message);
+ body.firstElementChild.removeAttribute('style');
+ }); } } };
+ }
+ 
+
+ 
+
+ // Auxiliary function, building the preview feature when
+ // an inline citation is clicked
+ function clicked_cite(e) {
+ e.preventDefault();
+ let cite = this.closest('.ltx_cite');
+ let next = cite.nextSibling;
+ if (next && next.nodeType == Node.ELEMENT_NODE && next.getAttribute('class') == "ar5iv-bibitem-preview") {
+ next.remove();
+ return; }
+ // Before adding a preview modal,
+ // cleanup older previews, in case they're still open
+ document.querySelectorAll('span.ar5iv-bibitem-preview').forEach(function(node) {
+ node.remove();
+ })
+
+ // Create the preview
+ preview = document.createElement('span');
+ preview.setAttribute('class','ar5iv-bibitem-preview');
+ let target = document.getElementById(this.getAttribute('href').slice(1));
+ target.childNodes.forEach(function (child) {
+ preview.append(child.cloneNode(true));
+ });
+ let close_x = document.createElement('button');
+ close_x.setAttribute("aria-label","Close modal for bibliography item preview");
+ close_x.textContent = "×";
+ close_x.setAttribute('class', 'ar5iv-button-close-preview');
+ close_x.setAttribute('onclick','this.parentNode.remove()');
+ preview.append(close_x);
+ preview.querySelectorAll('.ltx_tag_bibitem').forEach(function(node) {
+ node.remove();
+ });
+ cite.parentNode.insertBefore(preview, cite.nextSibling);
+ return;
+ }
+ // Global Document initialization:
+ // - assign the preview feature to all inline citation links
+ document.querySelectorAll(".ltx_cite .ltx_ref").forEach(function (link) {
+ link.addEventListener("click", clicked_cite);
+ });
+ 
+
+ 
+
