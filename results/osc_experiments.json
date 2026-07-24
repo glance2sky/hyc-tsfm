@@ -1,0 +1,41 @@
+[
+  {
+    "dataset": "etth1",
+    "ctx": 96,
+    "hz": 96,
+    "adapter": "osc_none",
+    "nf": 7,
+    "val_mse": 0.6732282208071815,
+    "val_mae": 0.5499018927415212,
+    "test_mse": 0.4378302573430829,
+    "test_mae": 0.4349958555000584,
+    "trainable": 589920,
+    "epochs": 10
+  },
+  {
+    "dataset": "etth1",
+    "ctx": 96,
+    "hz": 96,
+    "adapter": "osc_linear_ae",
+    "nf": 7,
+    "val_mse": 0.6595530112584432,
+    "val_mae": 0.5406409866280026,
+    "test_mse": 0.4384938343995955,
+    "test_mae": 0.4320465060995846,
+    "trainable": 852064,
+    "epochs": 12
+  },
+  {
+    "dataset": "etth1",
+    "ctx": 96,
+    "hz": 96,
+    "adapter": "osc_hyc",
+    "nf": 7,
+    "val_mse": 0.6546391712294685,
+    "val_mae": 0.5415610406133864,
+    "test_mse": 0.4295564730901544,
+    "test_mae": 0.4274796618194115,
+    "trainable": 754914,
+    "epochs": 19
+  }
+]
