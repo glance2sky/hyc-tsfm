@@ -1,0 +1,28 @@
+[
+  {
+    "dataset": "etth1",
+    "ctx": 96,
+    "hz": 96,
+    "model": "baseline",
+    "nf": 7,
+    "val_mse": 0.6732282208071815,
+    "val_mae": 0.5499018927415212,
+    "test_mse": 0.4378302573430829,
+    "test_mae": 0.4349958555000584,
+    "trainable": 589920,
+    "epochs": 10
+  },
+  {
+    "dataset": "etth1",
+    "ctx": 96,
+    "hz": 96,
+    "model": "hyp_head",
+    "nf": 7,
+    "val_mse": 0.673884477880266,
+    "val_mae": 0.549532843960656,
+    "test_mse": 0.4338264780618796,
+    "test_mae": 0.43634416780820706,
+    "trainable": 165325,
+    "epochs": 20
+  }
+]
