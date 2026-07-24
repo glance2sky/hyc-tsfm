@@ -166,6 +166,9 @@ class HyCLorentzAdapter(nn.Module):
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
+    def get_curvature(self):
+        return None
+
 
 class EuclideanAdapter(nn.Module):
     """Parameter-matched Euclidean Adapter (fairness control).
@@ -221,5 +224,6 @@ class EuclideanAdapter(nn.Module):
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
 
 

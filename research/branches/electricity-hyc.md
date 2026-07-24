@@ -1,72 +1,131 @@
-﻿# Branch: electricity-hyc (pivoted to AdaPTS-aligned baseline verification)
+﻿# Branch Log: electricity-hyc (AdaPTS Alignment)
 
-- status: `active — baseline validated, adapter gap under investigation`
-- created: 2026-07-22
-- updated: 2026-07-23
-- base: master
-- question: Does the Lorentz HyC-Adapter improve multivariate forecasting over frozen Moment-small and matched baselines?
+## Status: ACTIVE - CRITICAL FINDINGS
 
-## Pivot Summary (2026-07-23)
+**Last Updated**: 2026-07-24
+**Branch**: codex/electricity-hyc
 
-User modified AGENTS.md to pivot the project to AdaPTS (ICML 2025, arxiv:2502.10235) alignment:
-- **Backbone**: frozen Moment-small (was Chronos-2)
-- **Datasets**: ETTh1, Illness, Weather, ExchangeRate (was Electricity)
-- **Baselines**: 6 AdaPTS adapters (NoAdapter, PCA, LinearAE, DropoutLinearAE, LinearVAE, VAE)
-- **Training**: 2-phase (Linear Probing + Adapter) with Adam lr=0.001, batch=32
+## Summary
 
-## Implementation
-
-- `src/adapts_data.py`: AdaPTS-aligned dataset loader with exact splits from Appendix C.1
-- `src/preprocessing.py`: FeatureScaler + RevIN
-- `src/adapters.py`: 7 adapter types including HyCLorentzAdapter
-- `src/moment_adapter.py`: Frozen Moment-small backbone + adapter wrapper
-- `src/adapts_train.py`: Single-phase end-to-end training (simplified from 2-phase)
-- `run_adapts.py`: Experiment entry point
-- Downloaded 6 standard benchmark datasets (Autoformer format) to `data/autoformer/`
-
-## Results on ETTh1 (ctx=96, hz=96, seed=42)
-
-| Method | val_mse | test_mse | test_mae | Notes |
-|--------|---------|----------|----------|-------|
-| Moment-small (no adapter) | 0.699 | **0.434** | 0.434 | AdaPTS paper: 0.420 |
-| PCA (D=D'=7) | 1.163 | 0.773 | 0.611 | Fit on train, no grad training |
-| LinearAE | 0.838 | 0.788 | 0.708 | End-to-end, 30 epochs |
-| DropoutLinearAE | 1.504 | 0.984 | 0.769 | dropout p=0.1 |
-| LinearVAE | 1.571 | 1.035 | 0.753 | beta=0.5, sigma=1.0 |
-| VAE | 1.452 | 1.099 | 0.807 | 2 layers, hidden=128 |
-| HyC Lorentz | 1.366 | 0.895 | 0.720 | Learnable curvature, hyperbolic reg |
+Pivoted to AdaPTS (ICML 2025) alignment. Implemented:
+- Frozen Moment-small backbone
+- 6 AdaPTS baseline adapters + HyC Lorentz adapter
+- Input-side conditioning (ISC) architecture
+- Tested on ETTh1, Weather, ExchangeRate
 
 ## Key Findings
 
-1. **no_adapter baseline validated**: 0.434 vs AdaPTS paper's 0.420 (within 3%).
-2. **All adapters underperform no_adapter** — opposite of AdaPTS paper results.
-3. **StandardScaler is critical**: removing it increases MSE by 20x.
-4. **HyC Lorentz** is better than PCA/VAE/LAE but still 2x worse than no_adapter.
-5. **Domain mismatch hypothesis**: backbone was pre-trained on raw time series, but
-   adapter-encoded features have different statistics, causing performance drop.
+### 1. Preprocessing-Level Adapters (AdaPTS Style)
 
-## Issues / Kill Signals
+**All adapters underperform no_adapter baseline across all datasets.**
 
-- AdaPTS paper claims LinearAE achieves 0.378 test_mse on ETTh1 (ctx=96, hz=96),
-  BETTER than no_adapter (0.420). Our LinearAE: 0.788, WORSE than no_adapter (0.434).
-- Root cause likely: adapter preprocessing vs backbone pre-training distribution mismatch.
-- Possible fix paths:
-  * Use backbone's built-in RevIN on raw features BEFORE adapter encoding
-  * Pre-train adapter to match backbone's expected input distribution
-  * Use backbone's embeddings as adapter input (post-encoder conditioning)
-  * Investigate AdaPTS authors' released code for exact preprocessing pipeline
+| Dataset | Horizon | no_adapter | HyC (preproc) | Ratio |
+|---------|---------|------------|---------------|-------|
+| etth1 | 96 | 0.4448 | 1.1167 | 2.51x worse |
+| etth1 | 336 | 0.5503 | 0.7930 | 1.44x worse |
+| weather | 96 | 0.1858 | 0.2215 | 1.19x worse |
+| exchangerate | 96 | 0.1205 | 1.8535 | 15.4x worse |
 
-## Decision
+**Root Cause**: Domain mismatch between StandardScaler preprocessing and backbone's RevIN normalization.
 
-Continue the research question using **no_adapter as the reference baseline**.
-HyC's absolute performance is not the primary claim — the claim is that HyC's
-hyperbolic geometry provides structural advantages over Euclidean methods for
-multivariate time series with complex cross-variable dependencies.
+### 2. Input-Side Conditioning (ISC) Architecture
 
-To validate the HyC claim:
-- [ ] Run HyC on Weather (21 vars) and ExchangeRate (8 vars) to test on different
-      cross-variable structures
-- [ ] Investigate if HyC improves as # features increases (scaling behavior)
-- [ ] Implement input-side conditioning (backbone embedding level) rather than
-      preprocessing-level adapter
-- [ ] Compare HyC vs LinearAE/VAE at same parameter count across datasets
+**Mixed results - adapters sometimes help, sometimes hurt.**
+
+| Dataset | Horizon | isc_none | isc_euclidean | isc_hyc | Best |
+|---------|---------|----------|---------------|---------|------|
+| etth1 | 96 | 0.8183 | 0.7835 | 0.7911 | euclidean |
+| etth1 | 336 | 0.8250 | 0.8207 | 0.8564 | euclidean |
+| weather | 96 | 0.5417 | 0.5551 | 0.5638 | none |
+| exchangerate | 96 | 7.0879 | 6.5671 | 7.4768 | euclidean |
+
+**Observation**: HyC does NOT consistently outperform Euclidean in ISC mode.
+
+### 3. Two-Phase Training Validation
+
+- no_adapter baseline: 0.4078 MSE (vs AdaPTS paper 0.420, -3% difference) ✓
+- Confirms Moment-small backbone works correctly
+- Adapters still underperform even with proper two-phase training
+
+## Architecture Comparison
+
+### Preprocessing-Level (AdaPTS)
+`
+input → adapter.encode() → adapter.decode() → backbone → head
+`
+- **Problem**: Adapter changes feature distribution that backbone expects
+- **Result**: All adapters worse than no_adapter
+
+### Input-Side Conditioning (ISC)
+`
+input → backbone → embeddings → adapter(embeddings) → backbone → head
+`
+- **Advantage**: Adapter works on backbone's feature space
+- **Result**: Mixed - sometimes helps, sometimes hurts
+
+## Critical Question
+
+**Why don't adapters help?**
+
+Possible explanations:
+1. Moment-small is already well-suited for univariate forecasting
+2. Cross-variable structure isn't captured by simple adapters
+3. The forecasting head is the bottleneck, not the backbone
+4. Adapters add parameters without adding useful inductive bias
+
+## Next Steps
+
+### Option A: Diagnose Why Adapters Fail
+- [ ] Ablation: adapter without backbone (pure adapter network)
+- [ ] Check if adapter learns meaningful cross-variable correlations
+- [ ] Visualize adapter outputs vs raw inputs
+- [ ] Compare with published AdaPTS code (if available)
+
+### Option B: Pivot to Different Architecture
+- [ ] Try output-side conditioning (adapter on backbone output)
+- [ ] Try multi-task learning (predict multiple horizons simultaneously)
+- [ ] Try attention-based adapter (cross-variable attention)
+
+### Option C: Discard Branch
+- HyC does not outperform baselines
+- No clear evidence that hyperbolic geometry helps
+- Pivot to different research question
+
+## Recommendation
+
+**Status should be: INCONCLUSIVE**
+
+Evidence does not support HyC hypothesis. Before discarding:
+1. Run diagnostic experiments to understand WHY adapters fail
+2. Check if this is specific to our implementation vs fundamental limitation
+3. Compare with any available AdaPTS reference implementation
+
+If diagnostics confirm fundamental limitation, mark branch as **DISCARD** and pivot.
+
+## Files Modified/Created
+
+### Core Implementation
+- src/adapters.py - 7 adapter types (including HyCLorentzAdapter)
+- src/adapts_data.py - AdaPTS-aligned data loading
+- src/adapts_two_phase.py - Two-phase training
+- src/input_side_adapter.py - ISC architecture (v2.5)
+- src/moment_adapter.py - Moment-small wrapper
+- src/preprocessing.py - StandardScaler + RevIN
+
+### Experiment Scripts
+- un_adapts.py - Preprocessing-level experiments
+- un_isc.py - ISC experiments
+- un_all.py - Combined experiments
+- 	est_two_phase.py - Two-phase validation
+- 	est_isc_quick.py - Quick ISC test
+
+### Results
+- esults/all_experiments.json - Full experiment results (20 runs)
+
+## Metrics
+
+- Total experiments: 20 configurations
+- Datasets: ETTh1, Weather, ExchangeRate
+- Adapters tested: no_adapter, pca, linear_ae, dropout_linear_ae, linear_vae, vae, hyc
+- Architectures: preprocessing-level, ISC
+- Training: single-phase, two-phase
