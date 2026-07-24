@@ -1,0 +1,40 @@
+{
+  "adapter_only": {
+    "linear_ae": {
+      "recon_loss": 0.4381198585033417,
+      "encoded_mean": 0.051067184656858444,
+      "encoded_std": 0.28264835476875305,
+      "original_mean": 0.18211029469966888,
+      "original_std": 0.6289512515068054
+    },
+    "hyc": {
+      "recon_loss": 0.42766934633255005,
+      "encoded_mean": 0.04750034213066101,
+      "encoded_std": 0.29510053992271423,
+      "original_mean": 0.18211029469966888,
+      "original_std": 0.6289512515068054
+    }
+  },
+  "cross_variable": {
+    "linear_ae": {
+      "original_corr_mean": 0.5949265360832214,
+      "original_corr_max": 0.9736217260360718,
+      "encoded_corr_mean": 0.46247127652168274,
+      "encoded_corr_max": 0.9656200408935547,
+      "corr_change": -0.1324552595615387
+    },
+    "hyc": {
+      "original_corr_mean": 0.5949265360832214,
+      "original_corr_max": 0.9736217260360718,
+      "encoded_corr_mean": 0.5285605788230896,
+      "encoded_corr_max": 0.856154203414917,
+      "corr_change": -0.06636595726013184
+    }
+  },
+  "gradient_flow": {
+    "error": "permute(sparse_coo): number of dimensions in the tensor input does not match the length of the desired ordering of dimensions i.e. input.dim() = 2 is not equal to len(dims) = 3"
+  },
+  "backbone_vs_adapter": {
+    "error": "permute(sparse_coo): number of dimensions in the tensor input does not match the length of the desired ordering of dimensions i.e. input.dim() = 2 is not equal to len(dims) = 3"
+  }
+}

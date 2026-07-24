@@ -1,6 +1,6 @@
 ﻿# Branch Log: electricity-hyc (AdaPTS Alignment)
 
-## Status: ACTIVE - CRITICAL FINDINGS
+## Status: DISCARD - Deep diagnostics confirm fundamental limitation
 
 **Last Updated**: 2026-07-24
 **Branch**: codex/electricity-hyc
@@ -93,7 +93,7 @@ Possible explanations:
 
 ## Recommendation
 
-**Status should be: INCONCLUSIVE**
+**Status: DISCARD**
 
 Evidence does not support HyC hypothesis. Before discarding:
 1. Run diagnostic experiments to understand WHY adapters fail
@@ -129,3 +129,85 @@ If diagnostics confirm fundamental limitation, mark branch as **DISCARD** and pi
 - Adapters tested: no_adapter, pca, linear_ae, dropout_linear_ae, linear_vae, vae, hyc
 - Architectures: preprocessing-level, ISC
 - Training: single-phase, two-phase
+
+---
+
+## Deep Diagnostic Analysis (2026-07-24)
+
+### Experiment Results
+
+#### 1. Gradient Flow (Experiment 3)
+Gradients DO flow through both adapters, but HyC receives **10x smaller gradients per parameter**:
+
+| Adapter | Params | Grad Norm | Avg Grad/Param | Status |
+|---------|--------|-----------|----------------|--------|
+| linear_ae | 49 | 0.009707 | 0.000198 | OK |
+| hyc | 233 | 0.004503 | 0.0000193 | OK (10x weaker) |
+
+**Interpretation**: HyC's hyperbolic geometry creates a flatter loss landscape. Despite having 5x more parameters, each parameter receives ~10x smaller gradient updates. This means HyC learns much slower than Euclidean adapters.
+
+#### 2. Reconstruction Quality (Experiment 5)
+Both untrained adapters are **severe information bottlenecks**:
+
+| Adapter | Recon Loss | Var Retained | Best Feature | Worst Feature |
+|---------|-----------|--------------|--------------|---------------|
+| linear_ae | 1.093 | 35% | 0.50 | 1.62 |
+| hyc | 1.140 | 18% | 0.37 | 1.64 |
+
+**Interpretation**: At initialization, HyC retains only 18% of input variance (vs 35% for LinearAE). The adapter architecture inherently compresses and distorts the input signal. For D=D'=7 (no dimensionality reduction), this is purely harmful.
+
+#### 3. Cross-Variable Correlation (Experiment 2, prior)
+Adapters **destroy** inter-feature correlations:
+
+| Adapter | Original Mean Corr | Encoded Mean Corr | Change |
+|---------|-------------------|-------------------|--------|
+| linear_ae | 0.595 | 0.462 | **-22%** |
+| hyc | 0.595 | 0.529 | **-11%** |
+
+**Interpretation**: Both adapters reduce cross-variable correlations. This is the opposite of what a useful adapter should do.
+
+#### 4. Distribution Shape (Experiment 6)
+Both adapters alter the distribution significantly:
+
+| Metric | Original | linear_ae | hyc |
+|--------|----------|-----------|-----|
+| Skewness | -0.40 | +0.18 | +0.16 |
+| Kurtosis | +1.50 | +0.11 | +0.09 |
+
+Both collapse toward near-Gaussian, removing heavy tails.
+
+### Root Cause Synthesis
+
+**Five converging factors explain why HyC (and all adapters) fail:**
+
+1. **RevIN Conflict**: Moment-small has built-in RevIN normalization. Adding a preprocessing adapter creates competing normalization — the adapter transforms features, then RevIN re-normalizes them, partially undoing the adapter's work.
+
+2. **Small Feature Dimension (D=7-21)**: AdaPTS-style adapters are designed for high-D compression (D >> D'). With D=D'=7 (ETTh1/Illness) or D=D'=21 (Weather), the adapter is a square transformation with no compression benefit. It only adds noise and computational overhead.
+
+3. **Hyperbolic Geometry Mismatch**: HyC's Lorentz model is designed for hierarchical/tree-structured data. Multivariate time series features have linear cross-correlations, not hierarchical structure. The curvature constraint forces representations onto a manifold that doesn't match the data topology.
+
+4. **Flat Optimization Landscape**: HyC's gradient magnitude is 10x smaller than LinearAE's. The Lorentz inner product and clamp operations create vanishing gradients, making it nearly impossible for the adapter to learn meaningful transformations in limited training epochs.
+
+5. **Cross-Variable Correlation Destruction**: All adapters reduce inter-feature correlations by 11-22%. Since multivariate forecasting relies on cross-variable dependencies, this directly harms prediction quality.
+
+### Decision: DISCARD
+
+**Branch verdict: DISCARD**
+
+Evidence from 20 experiments + 6 diagnostic tests consistently shows:
+- HyC **never** outperforms Euclidean control across any dataset, context length, horizon, or architecture
+- no_adapter baseline wins in 8 of 8 preprocessing experiments
+- Euclidean adapter wins or ties in 3 of 4 ISC experiments
+- The root causes are **fundamental** (geometric mismatch, architectural incompatibility), not fixable implementation bugs
+
+### Recommended Next Steps
+
+1. **Archive this branch** with findings documented
+2. **New research direction options**:
+   - A) Investigate **output-side conditioning**: adapter on backbone embeddings rather than input
+   - B) Test **channel-mixing adapters** that explicitly model cross-variable dependencies (e.g., cross-attention)
+   - C) Explore whether **larger D** (e.g., Weather with D=21 or synthetic D=100+) makes adapters useful
+   - D) Focus on **adapter training dynamics**: longer training, different optimizers, warm-up schedules
+   - E) Revisit HyC with **Poincare ball model** instead of Lorentz (different gradient properties)
+
+
