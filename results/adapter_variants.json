@@ -1,0 +1,38 @@
+[
+  {
+    "name": "baseline_none",
+    "test_mse": 0.4316435407211141,
+    "val_mse": 0.6655982997682359,
+    "epochs": 14
+  },
+  {
+    "name": "original_hyc",
+    "test_mse": 0.43544265455225617,
+    "val_mse": 0.6577993498908149,
+    "epochs": 15
+  },
+  {
+    "name": "fixed_curv_w1",
+    "test_mse": 0.4349266788581522,
+    "val_mse": 0.6606708467006683,
+    "epochs": 15
+  },
+  {
+    "name": "light_hyc",
+    "test_mse": 0.4294445630980701,
+    "val_mse": 0.6683233512772454,
+    "epochs": 15
+  },
+  {
+    "name": "scaled_skip_hyc",
+    "test_mse": 0.43676902762636904,
+    "val_mse": 0.6608770622147454,
+    "epochs": 15
+  },
+  {
+    "name": "pure_hyp",
+    "test_mse": 0.4348681134785094,
+    "val_mse": 0.6659349203109741,
+    "epochs": 13
+  }
+]

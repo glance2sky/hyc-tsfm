@@ -1,0 +1,49 @@
+{
+  "baseline": {
+    "gromov_patch": 0.10592321360111237,
+    "gromov_window": 0.039031963407993316,
+    "mean_norm": 9.111814498901367,
+    "std_norm": 0.6920627951622009,
+    "n_embeddings": 960,
+    "d_model": 512
+  },
+  "hyc_untrained": {
+    "gromov_patch": 0.10657851254940033,
+    "gromov_window": 0.03985010796785354,
+    "mean_norm": 9.205985069274902,
+    "std_norm": 0.6309152841567993,
+    "n_embeddings": 960,
+    "d_model": 512
+  },
+  "hyc_untrained_curvature": 1.100000023841858,
+  "hyc_trained": {
+    "gromov_patch": 0.07882845056056977,
+    "gromov_window": 0.034919965147972104,
+    "mean_norm": 6.1150054931640625,
+    "std_norm": 0.35013407468795776,
+    "n_embeddings": 960,
+    "d_model": 512
+  },
+  "hyc_trained_curvature": 1.1273152828216553,
+  "linear_untrained": {
+    "gromov_patch": 0.12436946606636047,
+    "gromov_window": 0.044117587804794314,
+    "mean_norm": 10.58643627166748,
+    "std_norm": 0.7858814001083374,
+    "n_embeddings": 960,
+    "d_model": 512
+  },
+  "linear_trained": {
+    "gromov_patch": 0.05830488014221191,
+    "gromov_window": 0.039034333288669586,
+    "mean_norm": 3.8556172847747803,
+    "std_norm": 0.6922714710235596,
+    "n_embeddings": 960,
+    "d_model": 512
+  },
+  "embedding_change": {
+    "hyc_mean_l2_change": 3.879502058029175,
+    "linear_mean_l2_change": 7.328847885131836,
+    "baseline_mean_norm": 9.111814498901367
+  }
+}
