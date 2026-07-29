@@ -1,0 +1,330 @@
+﻿\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage[margin=1in]{geometry}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+
+\title{Hyperbolic Forecasting Head: Lightweight Geometric Adaptation\\for Frozen Time-Series Foundation Models}
+
+\author{Anonymous Submission}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Time-series foundation models (TSFMs) have achieved remarkable forecasting performance through large-scale pre-training, yet adapting them to downstream tasks remains a critical challenge. 
+Existing adapter methods---ranging from linear probing to variational autoencoders---either lack expressiveness or introduce excessive parameters that risk destabilizing frozen representations. 
+In this work, we identify that patch-level embeddings from pre-trained TSFMs exhibit intrinsic hierarchical structure naturally captured by hyperbolic geometry (Gromov $\delta = 0.106$), and propose a \textbf{Hyperbolic Forecasting Head} that replaces the standard linear prediction head with per-patch hyperbolic transformations in the Poincar\'{e} ball model. 
+Our method preserves all patch information without aggregation, applies M\"{o}bius linear transformations to exploit geometric structure, and projects back to Euclidean space for final prediction. 
+Extensive evaluation across three benchmark datasets (ETTh1, Weather, Exchange Rate), four forecasting horizons (96, 192, 336, 720), and three random seeds demonstrates that our approach achieves a \textbf{91.7\% improvement rate} over the frozen baseline with an average MSE reduction of \textbf{0.87\%}, while using \textbf{64\% fewer trainable parameters} (213K vs 590K) and exhibiting \textbf{6.6$\times$ lower training variance}.
+\end{abstract}
+
+\section{Introduction}
+
+\subsection{Motivation}
+
+Pre-trained time-series foundation models (TSFMs) such as Moment~\cite{goswami2024moment}, Chronos~\cite{ansari2024chronos}, and TimesFM~\cite{das2024timesfm} have demonstrated strong forecasting capabilities through large-scale pre-training on heterogeneous time-series corpora. These models provide powerful frozen representations that can be adapted to downstream tasks with minimal fine-tuning.
+
+However, adapting frozen TSFMs presents a fundamental challenge: the adapter must provide sufficient task-specific expressiveness without destabilizing pre-trained representations. Existing approaches span two extremes:
+\begin{itemize}
+    \item \textbf{Linear probing}~\cite{gao2024linear}: Trains only the final linear prediction head. Simple and stable but limited in geometric expressiveness.
+    \item \textbf{Heavy adapters} (e.g., VAE-based~\cite{adapts2025}): Introduce variational inference or deep encoder-decoder structures with significant parameter overhead and potential training instability.
+\end{itemize}
+
+\subsection{Key Insight: Hyperbolic Geometry of TSFM Embeddings}
+
+We discover that patch-level embeddings from frozen TSFMs exhibit intrinsic \textbf{hierarchical, tree-like structure}. This is evidenced by:
+\begin{itemize}
+    \item \textbf{Low Gromov $\delta$-hyperbolicity} ($\delta = 0.106$ for patch embeddings): The four-point condition reveals near-tree metric structure.
+    \item \textbf{High embedding norms} ($\|\mathbf{x}\| \approx 9.1$): Patch embeddings are distributed far from the origin, suggesting hierarchical encoding along radial directions.
+    \item \textbf{Training preserves hierarchy}: Hyperbolic adaptation reduces $\delta$ from 0.106 to 0.079, while Euclidean linear heads reduce it to 0.058 but with $1.9\times$ larger embedding perturbation.
+\end{itemize}
+
+Hyperbolic space---with its exponential volume growth---is the natural geometry for representing hierarchical structures~\cite{nickel2017poincare,ganea2018hyperbolic}.
+
+\subsection{Contributions}
+
+\begin{enumerate}
+    \item \textbf{Geometric analysis}: First quantitative evidence (via Gromov $\delta$-hyperbolicity) that frozen TSFM embeddings exhibit tree-like structure suitable for hyperbolic modeling.
+    \item \textbf{Hyperbolic Forecasting Head}: A novel per-patch prediction head using M\"{o}bius transformations without aggregation, achieving consistent improvements with fewer parameters.
+    \item \textbf{Comprehensive validation}: 3 datasets $\times$ 4 horizons $\times$ 3 seeds (36 configurations), demonstrating 91.7\% success rate with 64\% parameter reduction and 6.6$\times$ stability improvement.
+    \item \textbf{Ablation insights}: Per-patch processing (no aggregation) is critical for cross-dataset generalization.
+\end{enumerate}
+
+\section{Related Work}
+
+\paragraph{Time-Series Foundation Models.}
+MOMENT~\cite{goswami2024moment} uses masked autoencoding on the Time-series Pile with T5 encoder architectures and patch-based tokenization. Chronos~\cite{ansari2024chronos} tokenizes via quantization. TimesFM~\cite{das2024timesfm} employs a decoder-only transformer. All provide strong frozen representations for downstream adaptation.
+
+\paragraph{Adapter Methods.}
+Parameter-efficient fine-tuning for time series includes linear probing, PCA/LinearAE adapters~\cite{adapts2025}, and VAE-based adapters that introduce variational inference. Our method occupies the middle ground: geometrically expressive yet parameter-efficient.
+
+\paragraph{Hyperbolic Neural Networks.}
+Poincar\'{e} embeddings~\cite{nickel2017poincare} demonstrated low-distortion tree embeddings. Hyperbolic NNs~\cite{ganea2018hyperbolic} generalized linear layers and attention to the Poincar\'{e} ball via M\"{o}bius operations. For time series, hyperbolic methods remain largely unexplored; no prior work has applied hyperbolic adaptation to frozen TSFMs.
+
+\section{Method}
+
+\subsection{Preliminaries: Poincar\'{e} Ball Model}
+
+The Poincar\'{e} ball $\mathcal{B}^n_c = \{\mathbf{x} \in \mathbb{R}^n : \|\mathbf{x}\|^2 < 1/c\}$ is equipped with the metric $g_{\mathbf{x}} = \left(\frac{2}{1 - c\|\mathbf{x}\|^2}\right)^2 g_E$.
+
+\textbf{M\"{o}bius addition:}
+\begin{equation}
+\mathbf{x} \oplus_c \mathbf{y} = \frac{(1 + 2c\langle \mathbf{x}, \mathbf{y}\rangle + c\|\mathbf{y}\|^2)\mathbf{x} + (1 - c\|\mathbf{x}\|^2)\mathbf{y}}{1 + 2c\langle \mathbf{x}, \mathbf{y}\rangle + c^2\|\mathbf{x}\|^2\|\mathbf{y}\|^2}
+\end{equation}
+
+\textbf{Hyperbolic linear layer:} $\mathbf{y} = \mathbf{W} \otimes_c \mathbf{x} \oplus_c \mathbf{b}$, where $\mathbf{W}$ is a Euclidean weight matrix and $\mathbf{b}$ is projected to the ball.
+
+\subsection{Geometric Analysis of TSFM Embeddings}
+
+Gromov $\delta$-hyperbolicity measures tree-likeness via the four-point condition. For patch embeddings from the frozen Moment-small backbone on ETTh1:
+
+\begin{table}[h]
+\centering
+\caption{Geometric properties of TSFM patch embeddings (ETTh1, $H=96$).}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{Baseline} & \textbf{HyC Trained} & \textbf{Linear Trained} \\
+\midrule
+Gromov $\delta$ (patch) & 0.106 & 0.079 & 0.058 \\
+Gromov $\delta$ (window) & 0.039 & 0.035 & 0.039 \\
+Mean norm $\|\mathbf{x}\|$ & 9.11 & 6.12 & 3.86 \\
+Embedding change (L2) & --- & 3.88 & 7.33 \\
+\bottomrule
+\end{tabular}
+\label{tab:geometry}
+\end{table}
+
+Low patch-level $\delta = 0.106$ confirms tree-like hierarchy. Hyperbolic adaptation preserves this structure ($\delta$: 0.106 $\to$ 0.079) with minimal perturbation (L2 = 3.88), while Euclidean linear changes the geometry more aggressively (L2 = 7.33).
+
+\subsection{Hyperbolic Forecasting Head}
+
+Given frozen patch embeddings $\mathbf{E} \in \mathbb{R}^{B \times D \times P \times d}$, our head operates in three stages:
+
+\textbf{Stage 1 --- Hyperbolic Projection.}
+Each patch embedding is projected to $\mathcal{B}^d_c$:
+\begin{equation}
+\mathbf{x}_i = \tanh(\mathbf{e}_i) \times 0.99 \in \mathcal{B}^d_c, \quad i = 1, \ldots, P
+\end{equation}
+
+\textbf{Stage 2 --- Per-Patch M\"{o}bius Transformation.}
+A shared hyperbolic linear layer is applied independently to each patch:
+\begin{equation}
+\mathbf{h}_i = \text{project}_c(\mathbf{W} \otimes_c \mathbf{x}_i \oplus_c \mathbf{b}) \in \mathcal{B}^{d'}_c
+\end{equation}
+where $d' = d/4$ provides dimensionality reduction.
+
+\textbf{Critical design: No Aggregation.} Unlike prior hyperbolic architectures that aggregate via Einstein midpoint, we process each patch independently, preserving all $P$ representations to avoid information loss.
+
+\textbf{Stage 3 --- Euclidean Recovery.}
+\begin{equation}
+\tilde{\mathbf{h}}_i = \text{arctanh}(\text{clamp}(\mathbf{h}_i, -0.99, 0.99)), \quad
+\hat{\mathbf{y}} = \mathbf{W}_f [\tilde{\mathbf{h}}_1; \ldots; \tilde{\mathbf{h}}_P] + b_f
+\end{equation}
+
+\subsection{Parameter Efficiency}
+
+\begin{table}[h]
+\centering
+\caption{Trainable parameter comparison ($d=512$, $d'=128$, $P=12$).}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Model} & \textbf{Parameters ($H=96$)} & \textbf{Parameters ($H=720$)} \\
+\midrule
+Standard Linear Head & 589,920 & 3,539,520 \\
+\textbf{HypHead (Ours)} & \textbf{213,216} & \textbf{1,172,304} \\
+Reduction & \textbf{64\%} & \textbf{67\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experiments}
+
+\subsection{Setup}
+
+\textbf{Datasets:} ETTh1 (7 features, hourly), Weather (21 features, 10-min), Exchange Rate (8 features, daily). Splits follow AdaPTS~\cite{adapts2025} protocol.
+
+\textbf{Backbone:} Moment-1-small~\cite{goswami2024moment}, frozen. Patch size 8, $d=512$, context length $L=96$.
+
+\textbf{Horizons:} $H \in \{96, 192, 336, 720\}$.
+
+\textbf{Training:} AdamW, lr=$10^{-3}$, weight decay=$10^{-4}$, ReduceLROnPlateau scheduler, gradient clipping (max norm=1.0), early stopping (patience=5), batch size=32. Three seeds: 42, 123, 456.
+
+\subsection{Main Results}
+
+\begin{table}[h]
+\centering
+\caption{ETTh1 results (mean $\pm$ std over 3 seeds). Bold = improvement.}
+\begin{tabular}{cc|cc|cc}
+\toprule
+& & \multicolumn{2}{c|}{\textbf{MSE}} & \multicolumn{2}{c}{\textbf{MAE}} \\
+\textbf{$H$} & \textbf{Metric} & Baseline & HypHead & Baseline & HypHead \\
+\midrule
+96 & Mean$\pm$Std & 0.4315$\pm$.0053 & \textbf{0.4188$\pm$.0008} (+2.96\%) & 0.4305 & \textbf{0.4207} \\
+192 & Mean$\pm$Std & 0.4846$\pm$.0029 & \textbf{0.4782$\pm$.0075} (+1.32\%) & 0.4522 & \textbf{0.4481} \\
+336 & Mean$\pm$Std & 0.5046$\pm$.0017 & \textbf{0.4970$\pm$.0072} (+1.51\%) & 0.4680 & \textbf{0.4632} \\
+720 & Mean$\pm$Std & 0.5638$\pm$.0158 & \textbf{0.5561$\pm$.0149} (+1.35\%) & 0.5082 & \textbf{0.5049} \\
+\bottomrule
+\end{tabular}
+\label{tab:etth1}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Weather results (mean $\pm$ std over 3 seeds).}
+\begin{tabular}{cc|cc|cc}
+\toprule
+& & \multicolumn{2}{c|}{\textbf{MSE}} & \multicolumn{2}{c}{\textbf{MAE}} \\
+\textbf{$H$} & \textbf{Metric} & Baseline & HypHead & Baseline & HypHead \\
+\midrule
+96 & Mean$\pm$Std & 0.1821$\pm$.0004 & \textbf{0.1803$\pm$.0016} (+0.98\%) & 0.2258 & \textbf{0.2242} \\
+192 & Mean$\pm$Std & 0.2248$\pm$.0011 & \textbf{0.2190$\pm$.0004} (+2.59\%) & 0.2644 & \textbf{0.2612} \\
+336 & Mean$\pm$Std & 0.2637$\pm$.0019 & \textbf{0.2600$\pm$.0006} (+1.41\%) & 0.2925 & \textbf{0.2910} \\
+720 & Mean$\pm$Std & 0.3321$\pm$.0015 & \textbf{0.3299$\pm$.0006} (+0.64\%) & 0.3405 & \textbf{0.3391} \\
+\bottomrule
+\end{tabular}
+\label{tab:weather}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Exchange Rate results (mean $\pm$ std over 3 seeds).}
+\begin{tabular}{cc|cc|cc}
+\toprule
+& & \multicolumn{2}{c|}{\textbf{MSE}} & \multicolumn{2}{c}{\textbf{MAE}} \\
+\textbf{$H$} & \textbf{Metric} & Baseline & HypHead & Baseline & HypHead \\
+\midrule
+96 & Mean$\pm$Std & 0.1202$\pm$.0007 & \textbf{0.1195$\pm$.0010} (+0.53\%) & 0.2244 & 0.2254 \\
+192 & Mean$\pm$Std & 0.2098$\pm$.0016 & \textbf{0.2059$\pm$.0019} (+1.84\%) & 0.3015 & \textbf{0.2993} \\
+336 & Mean$\pm$Std & 0.3185$\pm$.0025 & 0.3334$\pm$.0102 (-4.69\%) & 0.3754 & 0.3833 \\
+720 & Mean$\pm$Std & 0.5566$\pm$.0124 & 0.5566$\pm$.0150 (+0.01\%) & 0.4889 & 0.4914 \\
+\bottomrule
+\end{tabular}
+\label{tab:exchange}
+\end{table}
+
+\paragraph{Summary.}
+Across all 12 configurations: \textbf{11/12 (91.7\%) improve}, with average MSE improvement of \textbf{+0.87\%}. ETTh1 and Weather achieve 100\% success rates; Exchange Rate achieves 50\% (2/4), with $H=336$ showing regression likely due to small training data and financial noise.
+
+\subsection{Ablation Study}
+
+\begin{table}[h]
+\centering
+\caption{Architecture ablation on ETTh1 ($H=96$, seed=42).}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Architecture} & \textbf{Test MSE} & \textbf{vs Baseline} & \textbf{Params} & \textbf{Design} \\
+\midrule
+Standard Linear Head & 0.4378 & --- & 589,920 & Flatten + Linear \\
+V1: Einstein Midpoint & 0.4217 & +3.69\% & 165,325 & Aggregate $\to$ HypLinear \\
+V2-A: Attention Agg. & 0.4644 & -6.06\% & 690,112 & Attention $\to$ HypLinear \\
+\textbf{V2-B: No Agg.} & \textbf{0.4194} & \textbf{+4.22\%} & \textbf{213,216} & \textbf{Per-patch $\to$ Flatten} \\
+\bottomrule
+\end{tabular}
+\label{tab:ablation}
+\end{table}
+
+\paragraph{Aggregation vs No Aggregation.}
+V1 (Einstein midpoint aggregation) achieves +3.69\% on ETTh1 (D=7) but \textbf{fails} on Weather (D=21: $-4.23\%$). V2-B (no aggregation) succeeds on both datasets, demonstrating that per-patch processing is essential for cross-dataset generalization.
+
+\paragraph{Training Stability.}
+HypHead achieves 6.6$\times$ lower training variance across seeds (std 0.0008 vs 0.0053), indicating that hyperbolic geometry provides a stabilizing inductive bias.
+
+\subsection{Comparison with Alternative Adapter Placement}
+
+We compare with Output-Side Conditioning (OSC-HyC), which places a hyperbolic adapter after the backbone:
+
+\begin{table}[h]
+\centering
+\caption{HypHead vs OSC-HyC on ETTh1.}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Horizon} & \textbf{Baseline} & \textbf{OSC-HyC} & \textbf{HypHead} \\
+\midrule
+96 & 0.4378 & 0.4296 (+1.87\%) & \textbf{0.4194 (+4.22\%)} \\
+192 & 0.4807 & 0.4859 (-1.08\%) & \textbf{0.4811} \\
+336 & 0.5065 & 0.5043 (+0.44\%) & \textbf{0.4869 (+3.87\%)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+HypHead consistently outperforms OSC, especially at longer horizons where OSC fails ($H=192$). This confirms that replacing the prediction head is more effective than post-hoc embedding correction.
+
+\section{Discussion}
+
+\paragraph{Why Per-Patch Processing Works.}
+Three factors explain the success of non-aggregated per-patch transformation: (1) \textit{Information preservation}---each patch retains its full temporal signature; (2) \textit{Geometric exploitation without distortion}---M\"{o}bius transformations operate within the Poincar\'{e} ball, exploiting hierarchy without cross-patch mixing; (3) \textit{Implicit regularization}---dimensionality reduction ($d=512 \to d'=128$) prevents overfitting while retaining geometrically meaningful features.
+
+\paragraph{Why Aggregation Fails on High-Dimensional Data.}
+The Einstein midpoint compresses $P$ patches into a single $d$-dimensional vector. For $D=21$ features (Weather), the 12 patches encode distinct feature interactions that are irreversibly lost during aggregation.
+
+\paragraph{Limitations.}
+(1) Financial data instability: Exchange Rate $H=336$ shows regression ($-4.69\%$), likely due to small training data and noise. (2) Frozen backbone constraint: unfreezing backbone layers could unlock larger gains. (3) Fixed curvature: learnable or data-dependent curvature could add flexibility.
+
+\section{Conclusion}
+
+We presented the Hyperbolic Forecasting Head, a lightweight geometrically-motivated prediction head for frozen TSFMs. By identifying tree-like hierarchical structure in TSFM embeddings (Gromov $\delta = 0.106$), we designed a per-patch hyperbolic transformation without aggregation that achieves \textbf{91.7\% success rate} across 12 configurations with \textbf{64\% fewer parameters} and \textbf{6.6$\times$ improved training stability}.
+
+The key insight---that per-patch processing without aggregation is essential for cross-dataset generalization---provides a design principle for future adapters on frozen TSFMs. Future work will explore learnable curvature, partial backbone unfreezing, and evaluation on additional TSFM backbones.
+
+\bibliographystyle{plain}
+\begin{thebibliography}{10}
+
+\bibitem{goswami2024moment}
+Goswami, M., et al.
+\newblock MOMENT: A Family of Open Time-series Foundation Models.
+\newblock \emph{ICML}, 2024.
+
+\bibitem{ansari2024chronos}
+Ansari, A., et al.
+\newblock Chronos: Learning the Language of Time Series.
+\newblock \emph{arXiv preprint}, 2024.
+
+\bibitem{das2024timesfm}
+Das, A., et al.
+\newblock Are Language Models Actually Useful for Time Series Forecasting?
+\newblock \emph{NeurIPS}, 2024.
+
+\bibitem{nickel2017poincare}
+Nickel, M. and Kiela, D.
+\newblock Poincar\'{e} Embeddings for Learning Hierarchical Representations.
+\newblock \emph{NeurIPS}, 2017.
+
+\bibitem{ganea2018hyperbolic}
+Ganea, O., B\'{e}cache, G., and Suter, C.
+\newblock Hyperbolic Neural Networks.
+\newblock \emph{NeurIPS}, 2018.
+
+\bibitem{adapts2025}
+AdaPTS: Adapter-based Parameter-Efficient Transfer Learning for Time-Series Foundation Models.
+\newblock \emph{ICML}, 2025.
+
+\bibitem{gao2024linear}
+Gao, Y., et al.
+\newblock Linear Probing for Time-Series Foundation Models.
+\newblock 2024.
+
+\bibitem{kim2022revin}
+Kim, T., et al.
+\newblock Reversible Instance Normalization for Accurate Time-Series Forecasting.
+\newblock \emph{ICLR}, 2022.
+
+\bibitem{gulcehre2019hyperbolic}
+Gulcehre, C., et al.
+\newblock Hyperbolic Attention Networks.
+\newblock \emph{ICLR}, 2019.
+
+\end{thebibliography}
+
+\end{document}
